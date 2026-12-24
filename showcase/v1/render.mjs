@@ -20,5 +20,5 @@ for (let i = 1; i < SHOTS.length; i++) {
 }
 f.push(`[${last}]fade=t=out:st=${(total - 0.7).toFixed(3)}:d=0.7[out]`);
 execFileSync('ffmpeg', ['-v', 'error', '-y', ...inputs, '-i', here('music.wav'), '-filter_complex', f.join(';'), '-map', '[out]', '-map', `${SHOTS.length}:a`,
-  '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', '48000', '-t', total.toFixed(3), '-movflags', '+faststart', out], { stdio: 'inherit' });
+  '-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-c:a', 'aac', '-b:a', '192k', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', '48000', '-t', total.toFixed(3), '-movflags', '+faststart', out], { stdio: 'inherit' });
 console.log(`${out} ${total.toFixed(1)} s`);
