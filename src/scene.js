@@ -1,17 +1,23 @@
-// Everything 3D: camera, lights and what moves. The models live in parts.js, people.js and room.js.
+// Everything 3D: camera, lights and what moves. The models live in parts.js, people.js and room.js; effects in fx.js.
 import * as THREE from 'three/webgpu';
+import { pass } from 'three/tsl';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { PARTS, makePart, layout } from './parts.js';
-import { bake, fuse, plate, starShape, environment } from './kit.js';
+import { bake, fuse, environment } from './kit.js';
 import { makeElf, makeSanta } from './people.js';
-import { BELT_Y, BELT_Z, BENCH_Y, buildRoom, makeBox, boxReset, boxStep, boxPictures, tray, photoFrame } from './room.js';
+import { BELT_Y, BELT_Z, BENCH_Y, CHIMNEY, CANDLES, lightMood, buildRoom, makeBox, boxReset, boxStep, boxColours, boxPictures, tray, photoFrame } from './room.js';
+import { buildFx } from './fx.js';
+import { Spring, squashScale, fall } from './motion.js';
 
 export { BELT_Y, BELT_Z, BENCH_Y };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-let renderer, scene, camera, sun, hemi, warm;
-export const view = { left: -4, right: 4, isWebGPU: false };
+let renderer, scene, camera, sun, hemi, back, warm, pipeline, fx;
+export const view = { left: -4, right: 4, isWebGPU: false, bloom: true, calm: false };
 const clones = new Map();
-const LIGHT = { hemi: 1.15, sun: 2.35, env: 0.55 };   // the busy workshop
+const LIGHT = { hemi: 1.12, sun: 2.4, back: 0.75, env: 0.58 };   // the busy workshop
+const FESTIVE = [0xffffff, 0xe5383b, 0x3fa95a, 0xffd23f], GOLD = [0xffffff, 0xffe08a, 0xffc631];
 
 export function part(id) {
   if (!clones.has(id)) clones.set(id, bake(makePart(id)));
@@ -31,6 +37,7 @@ export async function init(host) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.04;
   host.appendChild(renderer.domElement);
 
   scene = new THREE.Scene();
@@ -45,10 +52,17 @@ export async function init(host) {
   Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 5, bottom: -4, near: 1, far: 20 });
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.03;
+  back = new THREE.DirectionalLight(0x8fb6ff, LIGHT.back);   // moonlight from behind draws a cool edge round everyone
+  back.position.set(3, 4.5, -3);
   warm = new THREE.PointLight(0xffa34d, 0, 9, 1.6);
-  warm.position.set(1.4, 2.6, 1.2);
-  scene.add(hemi, sun, warm);
+  warm.position.set(1.0, 2.9, 1.7);
+  scene.add(hemi, sun, back, warm);
   buildWorld();
+
+  // glow that spills off anything bright: lamps, flames, stars and polished brass
+  pipeline = new THREE.RenderPipeline(renderer);
+  const colour = pass(scene, camera).getTextureNode('output');
+  pipeline.outputNode = colour.add(bloom(colour, 0.24, 0.4, 1.05));
   return renderer;
 }
 
@@ -71,7 +85,9 @@ export function thumbnails(list) {   // [name, part ids][] -> { name: canvas }
   Object.assign(d.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 1, far: 12 });
   d.shadow.bias = -0.001;
   d.shadow.normalBias = 0.02;
-  s.add(d, new THREE.PointLight(0xffa34d, 0, 9, 1.6));
+  const r = new THREE.DirectionalLight(0x9fc0ff, 0.9);
+  r.position.set(2, 2, -3);
+  s.add(d, r, new THREE.PointLight(0xffa34d, 0, 9, 1.6));
   renderer.setPixelRatio(1);
   renderer.setSize(S, S, false);
   renderer.setClearColor(0x000000, 0);
@@ -104,7 +120,8 @@ function buildWorld() {
     fuse(p.body ?? p.root);
     p.arms.forEach((a) => fuse(a));
     fuse(p.head, [p.mouth, p.smile]);
-    p.eyes.forEach((e) => { fuse(e); e.userData.h = e.scale.y; });
+    p.joints.forEach((j) => fuse(j));
+    p.eyes.forEach((e) => { fuse(e); e.userData.h = e.scale.y; e.userData.rx = e.rotation.x; e.userData.ry = e.rotation.y; });
     p.root.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
   }
   room.elf.root.position.set(1.95, -0.1, -0.55);
@@ -113,14 +130,17 @@ function buildWorld() {
   room.box = makeBox();
   room.box.root.position.set(0, BENCH_Y, 0);
   room.box.root.visible = false;
+  // the toy sits in a rig of its own, so springs can squash it while the game moves it about
   room.toy = new THREE.Group();
   room.toy.position.set(0, BENCH_Y, 0);
+  room.toyRig = new THREE.Group();
+  room.toy.add(room.toyRig);
   scene.add(room.elf.root, room.santa.root, room.box.root, room.toy);
-  buildPuffs();
+  fx = buildFx(scene, CANDLES);
 }
 
-/* ---------- photos of finished toys on the wall ---------- */
-const photos = [];
+/* ---------- photos of finished toys on the wall, hung from their top edge so they can swing ---------- */
+const photos = [], HALF = 0.41;
 const photoAt = (i) => {
   const side = i < 6 ? -1 : 1, j = i % 6;
   return view.portrait ? [side * 2.12, 4.25 - j * 0.62, 0.74] : [side * (2.25 + (side < 0 ? 1 - (j % 2) : j % 2) * 0.86), 3.05 - ((j / 2) | 0) * 0.88, 1];
@@ -137,18 +157,34 @@ export function addPhoto(i, picture, name) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.817), new THREE.MeshStandardNodeMaterial({ map: t, roughness: 0.8 }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.817).translate(0, -HALF, 0), new THREE.MeshStandardNodeMaterial({ map: t, roughness: 0.8 }));
   m.castShadow = true;
-  m.add(...photoFrame());
+  for (const f of photoFrame()) { f.position.y -= HALF; m.add(f); }
   m.userData.i = i;
-  m.rotation.z = (((i * 37) % 11) - 5) * 0.02;
+  m.userData.tilt = (((i * 37) % 11) - 5) * 0.02;
+  m.userData.swing = new Spring(34, 1.7);
+  m.userData.swing.kick(rnd(1.2, 1.8) * (Math.random() < 0.5 ? -1 : 1));
   photos.push(m);
   scene.add(m);
   placePhotos();
+  const [px, py, s] = photoAt(i);
+  fx.sparks(px, py, -2.2, 9, GOLD, { power: 1.1, size: 0.14, gravity: -1.5, delay: 0.3, spread: 0.3 * s });
+  fx.puff(px, py - 0.2, -2.25, 6, 0xf3e3c8, { size: 0.2 * s, power: 0.6, life: 0.6, delay: 0.3 });
   return m;
 }
-function placePhotos() { for (const m of photos) { const [x, y, s] = photoAt(m.userData.i); m.position.set(x, y, -2.36); m.scale.setScalar(s); } }
+function placePhotos() { for (const m of photos) { const [x, y, s] = photoAt(m.userData.i); m.position.set(x, y + HALF * s, -2.36); m.scale.setScalar(s); } }
 export function clearPhotos() { for (const m of photos) { m.removeFromParent(); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); } photos.length = 0; }
+
+/* ---------- springs that answer to what happens ---------- */
+const wobbler = (k = 240, c = 10) => ({ y: new Spring(k, c), x: new Spring(140, 6), z: new Spring(140, 6) });
+const toyW = wobbler(), boxW = wobbler(280, 11), gulp = new Spring(170, 8), swingC = new Spring(40, 3);
+const jiggle = (w, squash, tilt = 0) => { w.y.kick(squash); w.x.kick(rnd(-tilt, tilt)); w.z.kick(rnd(-tilt, tilt)); };
+function wobble(o, w, dt) {
+  squashScale(o, w.y.step(dt, 0));
+  o.rotation.x = w.x.step(dt, 0);
+  o.rotation.z = w.z.step(dt, 0);
+}
+let party = 0, alarm = 0;
 
 export const box = {
   reset() {
@@ -158,56 +194,118 @@ export const box = {
     b.root.rotation.set(0, 0, 0);
     b.root.scale.setScalar(1);
     b.root.visible = true;
+    for (const s of Object.values(boxW)) s.set(0);
+    jiggle(boxW, -2.2, 1);
   },
-  step(n) { boxStep(room.box, n); },
+  step(n) {
+    const b = room.box;
+    boxStep(b, n);
+    const colours = boxColours(b);
+    jiggle(boxW, n === 3 ? -4.2 : -3, n === 3 ? 1 : 2.6);
+    fx.confetti(0, BENCH_Y + 0.9, 0.3, 14 + n * 6, colours, { power: 1.9, up: 2.2, spread: 0.45, size: 0.85 });
+    fx.ring(0, BENCH_Y + 0.015, 0, 1.25 + n * 0.12, colours[1], { strength: 0.8 });
+    fx.sparks(0, BENCH_Y + 0.7, 0.75, 7 + n * 3, GOLD, { power: 2, size: 0.17 });
+    fx.puff(0, BENCH_Y + 0.08, 0.2, 7, 0xf3e3c8, { size: 0.2, power: 1.3, life: 0.5 });
+    cam.zoom.kick(view.calm ? 0 : 0.09 + n * 0.03);
+    if (n === 3) {
+      fx.sunburst(0, BENCH_Y + 0.75, -0.75, 3.8, 0xffd56a, 1.3);
+      fx.streaks(0, BENCH_Y + 1.25, 0.4, 16, GOLD, { power: 4.5 });
+      party = 1.4;
+    }
+  },
 };
 export const actors = room;
 
-/* ---------- puffs and confetti ---------- */
-const puffs = [], dummy = new THREE.Object3D(), tint = new THREE.Color();
-let puffMesh;
-function buildPuffs() {
-  const N = 140;
-  puffMesh = new THREE.InstancedMesh(plate(starShape(0.66, 0.31), 0.24, 0.09, 1), new THREE.MeshPhysicalNodeMaterial({ roughness: 0.35, clearcoat: 0.6 }), N);
-  puffMesh.frustumCulled = false;
-  for (let i = 0; i < N; i++) {
-    puffs.push({ life: 0, max: 1, p: V(), v: V(), s: 0.1, g: 0 });
-    puffMesh.setColorAt(i, tint.set(0xffffff));
-    dummy.scale.setScalar(0);
-    dummy.updateMatrix();
-    puffMesh.setMatrixAt(i, dummy.matrix);
-  }
-  scene.add(puffMesh);
-}
-let puffI = 0;
+/* ---------- one-off moments ---------- */
+/** A burst of stars and paper in the given colours. */
 export function burst(x, y, z, n, colors, power = 2.4, size = 0.16, gravity = 5) {
-  for (let i = 0; i < n; i++) {
-    const p = puffs[puffI], a = Math.random() * 6.283, e = Math.random() * 1.2 - 0.2, w = power * (0.4 + Math.random() * 0.8);
-    p.p.set(x, y, z);
-    p.v.set(Math.cos(a) * Math.cos(e) * w, Math.sin(e) * w + power * 0.5, Math.sin(a) * Math.cos(e) * w * 0.7);
-    p.max = p.life = 0.45 + Math.random() * 0.5;
-    p.s = size * (0.5 + Math.random());
-    p.g = gravity;
-    puffMesh.setColorAt(puffI, tint.set(colors[i % colors.length]));
-    puffI = (puffI + 1) % puffs.length;
-  }
-  puffMesh.instanceColor.needsUpdate = true;
+  fx.sparks(x, y, z, n, colors, { power, size: size * 1.35, gravity: -gravity * 0.65 });
+  fx.confetti(x, y, z, Math.round(n * 0.7), colors, { power: power * 0.8, up: power * 0.8 });
 }
-function updatePuffs(dt) {
-  for (let i = 0; i < puffs.length; i++) {
-    const p = puffs[i];
-    if (p.life <= 0 && p.s === 0) continue;
-    p.life -= dt;
-    p.v.y -= p.g * dt;
-    p.p.addScaledVector(p.v, dt);
-    if (p.life <= 0) p.s = 0;
-    dummy.position.copy(p.p);
-    dummy.rotation.set(p.life * 5, p.life * 7, 0);
-    dummy.scale.setScalar(p.s * Math.min(1, Math.max(0, p.life / p.max) * 2));
-    dummy.updateMatrix();
-    puffMesh.setMatrixAt(i, dummy.matrix);
-  }
-  puffMesh.instanceMatrix.needsUpdate = true;
+/** A part drops into place on the bench. */
+export function land(y, size = 1) {
+  jiggle(toyW, -3.1 * size, 2.2 * size);
+  fx.ring(0, BENCH_Y + 0.015, 0, 1.15, 0xfff0b0, { life: 0.55 });
+  fx.puff(0, BENCH_Y + 0.05, 0, 10, 0xf6e7cd, { size: 0.19, power: 1.5, life: 0.55 });
+  fx.sparks(0, y + 0.3, 0.3, 9, GOLD, { power: 1.9, size: 0.17 });
+  cam.zoom.kick(view.calm ? 0 : 0.1);
+}
+/** A part leaves the belt for the bench. */
+export function pluck(root) {
+  const p = root.position;
+  fx.ring(p.x, BELT_Y + 0.1, p.z, 0.75, 0x9dffa8, { life: 0.5 });
+  fx.sparks(p.x, BELT_Y + 0.35, p.z + 0.15, 10, [0xffffff, 0xb6ff9c, 0xffe08a], { power: 1.8, size: 0.19 });
+  focus(p.x, BELT_Y + 0.4, 0.6);
+}
+const at = V(0, 0, 0);
+/** Stars left behind by something on the move. */
+export function trail(o, lift = 0.25, colours = GOLD, n = 1) {
+  o.getWorldPosition(at);
+  fx.sparks(at.x, at.y + lift, at.z, n, colours, { power: 0.3, size: 0.17, gravity: -1.2, up: 0, life: 0.5, spread: 0.14 });
+  focus(at.x, at.y + lift, 0.15);
+}
+/** The toy is finished. */
+export function celebrate() {
+  fx.sunburst(0, BENCH_Y + 0.75, -0.7, 4.4, 0xffd05a, 1.6);
+  fx.ring(0, BENCH_Y + 0.02, 0, 1.6, 0xffe08a, { life: 0.8 });
+  fx.confetti(0, BENCH_Y + 1.2, 0, 60, FESTIVE, { power: 2.6, up: 3.4 });
+  fx.sparks(0, BENCH_Y + 0.8, 0.4, 22, GOLD, { power: 3.1, size: 0.2 });
+  fx.motes(0, BENCH_Y + 0.7, 0.2, 14, GOLD, { spread: 0.8 });
+  jiggle(toyW, 2.6, 1.6);
+  party = 1.5;
+  cheer();
+  mood('yay');
+  cam.zoom.kick(view.calm ? 0 : 0.22);
+}
+/** Into the gift box. */
+export function poof() {
+  fx.puff(0, BENCH_Y + 0.45, 0.35, 18, 0xfff6e8, { size: 0.42, power: 1.7, life: 0.8, flat: false, rise: 0.4 });
+  fx.sparks(0, BENCH_Y + 0.6, 0.6, 14, GOLD, { power: 2.4, size: 0.2 });
+  fx.ring(0, BENCH_Y + 0.02, 0, 1.4, 0xffffff, { life: 0.6 });
+}
+/** The parcel goes up the chute. */
+export function launch() {
+  fx.ring(0, BENCH_Y + 0.02, 0, 1.8, 0xfff0b0, { life: 0.7 });
+  fx.puff(0, BENCH_Y + 0.08, 0.1, 16, 0xf3e3c8, { size: 0.3, power: 2.4, life: 0.7 });
+  fx.streaks(0, BENCH_Y + 0.5, 0.4, 22, FESTIVE, { power: 4.2, size: 0.11 });
+  cam.zoom.kick(view.calm ? 0 : -0.16);
+}
+/** ...and the chute swallows it. */
+export function swallow() {
+  gulp.kick(2.6);
+  swingC.kick(rnd(-0.6, 0.6));
+  fx.sparks(0, 3.5, 0.6, 26, FESTIVE, { power: 2.6, size: 0.22, up: -0.1, spread: 0.6 });
+  fx.confetti(0, 3.4, 0.35, 46, FESTIVE, { power: 2.1, up: 0.4, spread: 0.55 });
+  fx.flakes(0, 3.4, 0.4, 16, { spread: 0.9 });
+  party = 1.8;
+  cheer();
+}
+/** Something went wrong. */
+export function oops() {
+  alarm = 1;
+  mood('oops');
+  for (const m of photos) m.userData.swing.kick(rnd(-0.9, 0.9));
+  swingC.kick(rnd(-0.5, 0.5));
+}
+/** Santa opens his present. */
+export function gift(x, y, z) {
+  fx.sunburst(x * 1.3, y + 0.8, -1.7, 5.6, 0xffcf6a, 3.4);   // behind Santa, a halo for the moment
+  fx.ring(x, y + 0.02, z, 1.8, 0xffe08a, { life: 1 });
+  fx.sparks(x, y + 0.5, z, 46, FESTIVE, { power: 3.4, size: 0.22 });
+  fx.confetti(x, y + 0.6, z, 130, FESTIVE, { power: 3.2, up: 4 });
+  fx.hearts(actors.santa.root.position.x - 0.25, 2.4, 0.5, 11, { spread: 0.55, delay: 0.5 });
+  fx.motes(0, 2, 0.4, 40, GOLD, { spread: 2.6, life: 3.4, rise: 0.2 });
+  fx.flakes(0, 3.6, 0.3, 40, { spread: 3.4, life: 5, delay: 0.8 });
+  party = 4;
+  cheer();
+  cam.zoom.kick(view.calm ? 0 : 0.3);
+}
+/** A toy shows off on the title screen. */
+export function flourish() {
+  fx.sunburst(0, BENCH_Y + 0.7, -0.75, 3.6, 0xffd88a, 2.9);
+  fx.sparks(0, BENCH_Y + 0.6, 0.4, 14, GOLD, { power: 2.2, size: 0.18 });
+  fx.ring(0, BENCH_Y + 0.015, 0, 1.2, 0xffe08a, { life: 0.8 });
+  jiggle(toyW, -2.4, 1.2);
 }
 
 /* ---------- belt trays with a name tag ---------- */
@@ -236,6 +334,8 @@ function tagMaterial(text) {
   return m;
 }
 const tagGeo = new THREE.PlaneGeometry(0.98, 0.275);
+const riding = new Map();   // belt items by their root: bobbing, hover, and flying off
+let hovered = null;
 export function beltItem(id) {
   const root = new THREE.Group(), obj = part(id), plateMesh = tray(), tag = new THREE.Mesh(tagGeo, tagMaterial(PARTS[id].label));
   tag.position.set(0, -0.2, 0.8);
@@ -247,15 +347,79 @@ export function beltItem(id) {
   root.add(plateMesh, tag, obj);
   root.position.set(0, BELT_Y, BELT_Z);
   scene.add(root);
+  const pop = new Spring(210, 13, 0.55);
+  riding.set(root, { obj, tray: plateMesh, y: obj.position.y, base: obj.scale.x, seed: rnd(0, 6), pop, lift: new Spring(230, 15), wob: new Spring(120, 4) });
   return { id, root, obj, tray: plateMesh, tag };
 }
-export function drop(o) { o.removeFromParent(); }
-export function toStage(o, parent = scene) { parent.attach(o); }
+export function drop(o) {
+  riding.get(o)?.fly?.body.removeFromParent();
+  riding.delete(o);
+  o.removeFromParent();
+}
+export function toStage(o, parent = scene) { parent.attach(o); o.rotation.x = o.rotation.z = 0; }
+export const hover = (root) => {
+  const r = root ? riding.get(root) : null;
+  if (r && r !== hovered) r.wob.kick(rnd(-1.6, 1.6));
+  hovered = r;
+};
+/** The wrong part: knocked off its tray, it tumbles, bounces and vanishes in a puff. */
+export function fling(it, done) {
+  const r = riding.get(it.root), dir = Math.random() < 0.5 ? -1 : 1, p = it.root.position;
+  if (!r) return done?.();
+  fx.ring(p.x, BELT_Y + 0.1, p.z, 0.95, 0xff5a4a, { life: 0.55, strength: 1.2 });
+  fx.streaks(p.x, BELT_Y + 0.45, p.z + 0.2, 13, [0xff5a4a, 0xffb0a0], { power: 3.2 });
+  fx.puff(p.x, BELT_Y + 0.15, p.z, 8, 0xc9b8d8, { size: 0.24, power: 1.2 });
+  focus(p.x, BELT_Y + 0.6, 0.9);
+  // turn the part about its own middle, not about the tray it stood on
+  r.obj.position.y = r.y;
+  r.obj.scale.setScalar(r.base);
+  r.obj.updateWorldMatrix(true, true);
+  const bounds = new THREE.Box3().setFromObject(r.obj), body = new THREE.Group();
+  bounds.getCenter(body.position);
+  scene.add(body);
+  body.attach(r.obj);
+  const size = bounds.getSize(V(0, 0, 0));
+  r.fly = { body, half: Math.min(size.x, size.y, size.z) * 0.5, p: body.position.clone(), v: V(dir * rnd(1.4, 2.4), rnd(4.2, 5), rnd(0.8, 1.6)), r: new THREE.Euler(), w: V(rnd(3, 6), rnd(-3, 3), -dir * rnd(5, 9)), t: 0, done };
+}
+const under = (b) => (Math.abs(b.p.z - BELT_Z) < 0.66 && b.p.y > BELT_Y - 0.2 ? BELT_Y : -1.2) + b.half;
+function updateBelt(dt, t, speed) {
+  const moving = Math.min(1, speed);
+  for (const [root, s] of riding) {
+    const f = s.fly;
+    if (f) {
+      f.t += dt;
+      const hit = fall(f, dt, { floor: under });
+      f.body.position.copy(f.p);
+      f.body.rotation.copy(f.r);
+      // the empty tray hops and tips, then goes
+      const k = Math.min(1, f.t / 0.35);
+      root.position.y = BELT_Y + Math.sin(k * Math.PI) * 0.14;
+      root.rotation.z = Math.sin(k * Math.PI * 2) * 0.12 * (1 - k);
+      root.position.x += speed * dt;
+      root.scale.setScalar(Math.max(0.01, 1 - Math.max(0, f.t - 0.7) * 4));
+      if (hit > 1.4) fx.puff(f.p.x, f.p.y - f.half, f.p.z, 6, 0xd9c8e8, { size: 0.2, power: 1, life: 0.45 });
+      if (f.t > 1.25) f.body.scale.setScalar(Math.max(0.01, 1 - (f.t - 1.25) * 3.5));
+      if (f.t > 1.5) {
+        fx.puff(f.p.x, f.p.y + 0.15, f.p.z, 9, 0xfff6e8, { size: 0.26, power: 1, flat: false });
+        fx.sparks(f.p.x, f.p.y + 0.2, f.p.z, 6, [0xffffff, 0xff9a8a], { power: 1.2, size: 0.15 });
+        drop(root);
+        f.done?.();
+      }
+      continue;
+    }
+    const lift = s.lift.step(dt, s === hovered ? 0.11 : 0);
+    s.obj.position.y = s.y + lift + Math.abs(Math.sin(t * 8.5 + s.seed)) * 0.007 * moving;
+    s.obj.rotation.z = s.wob.step(dt, Math.sin(t * 7 + s.seed * 2) * 0.012 * moving);
+    s.obj.scale.setScalar(s.base * Math.max(0.01, s.pop.step(dt, 1)) * (1 + lift * 0.8));
+    s.tray.position.y = Math.sin(t * 27 + s.seed) * 0.003 * moving;
+  }
+}
 
 /* ---------- framing ---------- */
-const home = V();
-let shakeAmt = 0;
-export const shake = (a) => { shakeAmt = a; };
+const home = V(0, 0, 0), aim = new THREE.Quaternion();
+const cam = { zoom: new Spring(120, 11, 1), x: new Spring(26, 9), y: new Spring(26, 9) };
+let shakeAmt = 0, moodK = 0, dimK = 0, dimTo = 0;
+export const shake = (a) => { shakeAmt = Math.max(shakeAmt, a); };
 export function resize(W, H, free) {
   const portrait = H > W, need = portrait ? [4.3, 5.1] : [6.1, 4.9];
   const px = Math.min(free.w / need[0], free.h / need[1]);
@@ -268,6 +432,7 @@ export function resize(W, H, free) {
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
   home.copy(camera.position);
+  aim.copy(camera.quaternion);
   renderer.setPixelRatio(view.pr);
   renderer.setSize(W, H);
   const at = (sx) => {   // world x on the belt under a screen x
@@ -280,65 +445,256 @@ export function resize(W, H, free) {
   view.left = at(free.x) - 0.7;
   view.right = at(free.x + free.w) + 0.8;
 }
-const tmp = V();
+const tmp = V(0, 0, 0);
 export function project(v) {
   tmp.copy(v).project(camera);
   return { x: (tmp.x * 0.5 + 0.5) * innerWidth, y: (-tmp.y * 0.5 + 0.5) * innerHeight };
 }
 export function screenOf(o, dy = 0) {
-  const v = o.getWorldPosition(V());
+  const v = o.getWorldPosition(V(0, 0, 0));
   v.y += dy;
   return project(v);
 }
+function lights() {
+  const k = moodK, dim = 1 - dimK * 0.55;
+  hemi.intensity = (LIGHT.hemi - 0.75 * k) * dim;
+  sun.intensity = (LIGHT.sun - 1.7 * k) * dim;
+  back.intensity = (LIGHT.back + 0.15 * k) * dim;
+  scene.environmentIntensity = (LIGHT.env - 0.36 * k) * dim;
+  warm.intensity = 15 * k;
+  fx.mood(k);
+}
 export function setMood(k) {   // 0 = busy workshop, 1 = quiet night
-  hemi.intensity = LIGHT.hemi - 0.75 * k;
-  sun.intensity = LIGHT.sun - 1.7 * k;
-  scene.environmentIntensity = LIGHT.env - 0.36 * k;
-  warm.intensity = 22 * k;
-  camera.zoom = 1 + 0.07 * k;
-  camera.updateProjectionMatrix();
+  moodK = k;
+  lights();
+}
+export const dim = (k) => { dimTo = k; };   // the night goes dark when the cookies run out
+/** Back to a tidy workshop: no leftovers from the last game. */
+export function calmDown() {
+  fx.clear();
+  dimK = dimTo = party = alarm = shakeAmt = 0;
+  hovered = null;
+  for (const w of [toyW, boxW]) for (const s of Object.values(w)) s.set(0);
+  hops.length = 0;
+  room.presents.forEach((p) => { p.position.y = p.userData.y; p.rotation.z = 0; p.scale.setScalar(1); });
+  setMood(0);
 }
 
-/* ---------- per-frame ---------- */
-let beltPos = 0;
-export function update(dt, t, beltSpeed) {
-  beltPos = (beltPos + beltSpeed * dt) % 0.45;
-  room.slats.position.x = beltPos;
+/* ---------- where everyone is looking ---------- */
+const gaze = { x: 0, y: 1.4, until: 0, px: 0, py: 1.4, seen: -9 };
+let clock = 0;
+function focus(x, y, secs) { gaze.x = x; gaze.y = y; gaze.until = clock + secs; }
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(V(0, 0, 1), -BELT_Z), spot = V(0, 0, 0), ndc = new THREE.Vector2();
+export function pointer(x, y) {
+  ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  cam.px = ndc.x; cam.py = ndc.y;
+  ray.setFromCamera(ndc, camera);
+  if (ray.ray.intersectPlane(plane, spot)) Object.assign(gaze, { px: spot.x, py: spot.y, seen: clock });
+}
+
+/* ---------- the elf ---------- */
+const E = {
+  hx: new Spring(150, 14), hy: new Spring(70, 12), hz: new Spring(150, 13), sq: new Spring(260, 12),
+  ax: [new Spring(170, 13), new Spring(170, 13)], az: [new Spring(150, 11, -0.25), new Spring(150, 11, 0.25)],
+  hat: new Spring(75, 4.6), hatX: new Spring(75, 4.6), bob: new Spring(46, 2.4), ears: [new Spring(230, 7), new Spring(230, 7)],
+  y: 0, vy: 0, next: 4, twitch: 2, fidget: null, ft: 0,
+};
+function updateElf(dt, t) {
   const e = room.elf;
   e.t += dt;
-  let ay = 0, az = 0.25, hx = 0, hz = 0, y = Math.sin(t * 3) * 0.02, mo = 0.06;
-  if (e.mood === 'yay') { y = Math.abs(Math.sin(e.t * 9)) * 0.28; az = 2.6 + Math.sin(e.t * 18) * 0.25; mo = 0.16; if (e.t > 1.1) e.mood = 'idle'; }
-  else if (e.mood === 'oops') { hx = 0.35; hz = Math.sin(e.t * 26) * 0.12; ay = -2.3; az = -0.25; mo = 0.12; if (e.t > 1.0) e.mood = 'idle'; }
-  else if (e.mood === 'grab') { ay = -1.5; if (e.t > 0.3) e.mood = 'idle'; }
-  const k = Math.min(1, dt * 14);
-  e.root.position.y += (-0.1 + y - e.root.position.y) * Math.min(1, dt * 24);
-  e.head.rotation.x += (hx - e.head.rotation.x) * k;
-  e.head.rotation.z += (hz + Math.sin(t * 1.7) * 0.05 - e.head.rotation.z) * k;
-  e.head.rotation.y += (-0.35 - e.head.rotation.y) * k;
-  e.mouth.scale.y += (mo - e.mouth.scale.y) * k;
+  let ay = 0, left = 0.25, right = 0.25, hx = 0, hz = Math.sin(t * 1.7) * 0.05, y = Math.sin(t * 3) * 0.014, mo = 0.06, sq = Math.sin(t * 3) * 0.008, squint = 1;
+  if (e.mood === 'yay') {
+    const k = e.t - 0.13;
+    if (k < 0) { sq = -0.17; left = right = 0.6; hx = 0.12; }   // crouch first...
+    else {                                                      // ...then jump
+      y = Math.abs(Math.sin(k * 8.6)) * 0.34;
+      left = right = 2.65 + Math.sin(e.t * 19) * 0.28;
+      hz = Math.sin(e.t * 9) * 0.1;
+      mo = 0.17; squint = 0.62;
+      if (e.t > 1.3) e.mood = 'idle';
+    }
+    E.fidget = null;
+  } else if (e.mood === 'oops') {
+    const fade = Math.max(0, 1 - e.t);
+    hx = 0.34; hz = Math.sin(e.t * 26) * 0.14 * fade; ay = -2.3; left = right = -0.25; mo = 0.12; sq = -0.07;
+    if (e.t > 1.05) e.mood = 'idle';
+    E.fidget = null;
+  } else if (e.mood === 'grab') {
+    ay = -1.6; left = right = 0.45; sq = -0.05;
+    if (e.t > 0.32) e.mood = 'idle';
+    E.fidget = null;
+  } else {   // now and then: a wave, a peek at the window, a little hop
+    E.next -= dt;
+    if (E.next <= 0) { E.fidget = ['wave', 'peek', 'hop'][(Math.random() * 3) | 0]; E.ft = 0; E.next = rnd(5, 9); }
+    if (E.fidget) {
+      E.ft += dt;
+      if (E.fidget === 'wave') { left = 2.35 + Math.sin(E.ft * 13) * 0.35; hz = -0.12; mo = 0.13; }
+      else if (E.fidget === 'peek') { hx = -0.18; hz = 0.14; }
+      else { y += Math.abs(Math.sin(E.ft * 9)) * 0.11; left = right = 0.7; }
+      if (E.ft > 1.3) E.fidget = null;
+    }
+  }
+  // where to look: something that just happened, else the pointer, else the bench
+  const hot = clock < gaze.until, near = clock - gaze.seen < 2.5;
+  const lx = hot ? gaze.x : near ? gaze.px : 0, ly = hot ? gaze.y : near ? gaze.py : 1.5;
+  let turn = clamp(Math.atan((lx - e.root.position.x) / 3.2) + 0.45, -0.55, 0.75), nod = clamp((1.65 - ly) * 0.14, -0.14, 0.24);
+  if (E.fidget === 'peek') { turn = -0.5; nod = -0.1; }
+  const was = E.y;
+  E.y += (y - E.y) * Math.min(1, dt * 24);
+  const vy = (E.y - was) / Math.max(dt, 1e-4), jerk = clamp(vy - E.vy, -2.5, 2.5);
+  E.vy = vy;
+  if (was > 0.05 && E.y <= 0.05) {   // landing
+    E.sq.kick(-2.3);
+    const p = e.root.position;
+    fx.puff(p.x, -0.05, p.z + 0.3, 7, 0xf3e3c8, { size: 0.17, power: 1, life: 0.45 });
+  }
+  e.root.position.y = -0.1 + E.y;
+  squashScale(e.root, E.sq.step(dt, sq));
+  e.head.rotation.x = E.hx.step(dt, hx + nod);
+  e.head.rotation.z = E.hz.step(dt, hz);
+  e.head.rotation.y = -0.35 + E.hy.step(dt, turn * 0.75);
+  e.mouth.scale.y += (mo - e.mouth.scale.y) * Math.min(1, dt * 16);
   e.smile.visible = mo < 0.1;
   e.mouth.visible = !e.smile.visible;
   e.arms.forEach((a, i) => {
-    a.rotation.x += (ay - a.rotation.x) * k;
-    a.rotation.z += ((i ? az : -az) - a.rotation.z) * k;
+    a.rotation.x = E.ax[i].step(dt, ay);
+    a.rotation.z = E.az[i].step(dt, i ? right : -left);
   });
-  const s = room.santa;
-  if (s.root.visible) {
-    s.head.rotation.z = Math.sin(t * 1.6) * 0.06;
-    const up = s.mood === 'happy' ? 2.5 + Math.sin(t * 12) * 0.2 : 0.3;
-    s.arms.forEach((a, i) => { a.rotation.z += ((i ? up : -up) - a.rotation.z) * Math.min(1, dt * 8); });
-    s.root.position.y = -0.2 + (s.mood === 'happy' ? Math.abs(Math.sin(t * 6)) * 0.16 : 0);
+  // the hat, its bobble and the ears trail behind the head
+  E.hatX.kick(-jerk * 0.35);
+  E.bob.kick(-jerk * 1.1 - E.hat.v * dt * 3);
+  e.hat.rotation.z = E.hat.step(dt, -E.hz.x * 0.45 + Math.sin(t * 1.4) * 0.025);
+  e.hat.rotation.x = E.hatX.step(dt, -E.hx.x * 0.25);
+  e.bobble.rotation.z = E.bob.step(dt, -E.hat.v * 0.12);
+  E.twitch -= dt;
+  if (E.twitch <= 0) { E.ears[(Math.random() * 2) | 0].kick(rnd(2.4, 3.6)); E.twitch = rnd(2, 5); }
+  e.ears.forEach((ear, i) => { ear.rotation.z = (i ? 1 : -1) * E.ears[i].step(dt, e.mood === 'oops' ? -0.3 : e.mood === 'yay' ? 0.18 : 0); });
+  const lid = t % 3.7 < 0.13 ? 0.12 : squint;
+  for (const x of e.eyes) {
+    x.scale.y = x.userData.h * lid;
+    x.rotation.y = x.userData.ry + clamp(turn - E.hy.x, -0.3, 0.3) * 0.7;
+    x.rotation.x = x.userData.rx + clamp(nod - E.hx.x * 0.5, -0.2, 0.2) * 0.8;
   }
-  const lid = t % 3.7 < 0.13 ? 0.12 : 1, lid2 = (t + 1.3) % 4.3 < 0.13 ? 0.12 : 1;
-  for (const x of e.eyes) x.scale.y = x.userData.h * lid;
-  for (const x of s.eyes) x.scale.y = x.userData.h * lid2;
+}
+
+/* ---------- Santa ---------- */
+const C = { sq: new Spring(220, 9), beard: new Spring(65, 5), beardX: new Spring(65, 5), bob: new Spring(40, 2.3), az: [new Spring(120, 10, -0.3), new Spring(120, 10, 0.3)], x: 7, phase: 0, step: 0 };
+function updateSanta(dt, t) {
+  const s = room.santa;
+  if (!s.root.visible) { C.x = s.root.position.x; return; }
+  const happy = s.mood === 'happy', dx = s.root.position.x - C.x, speed = Math.abs(dx) / Math.max(dt, 1e-4);
+  C.x = s.root.position.x;
+  const walk = Math.min(1, speed / 1.4);
+  C.phase += Math.min(0.3, Math.abs(dx) * 4.6);
+  let y = Math.abs(Math.sin(C.phase)) * 0.13 * walk;
+  const lean = Math.sin(C.phase) * 0.07 * walk, stride = Math.floor(C.phase / Math.PI);
+  if (stride !== C.step && walk > 0.25) {   // a heavy boot lands
+    C.sq.kick(-1.1);
+    C.beardX.kick(1.4);
+    C.bob.kick(rnd(-3, 3));
+    fx.puff(C.x, -0.12, s.root.position.z + 0.6, 8, 0xf3e3c8, { size: 0.24, power: 1.1, life: 0.55 });
+    shake(view.calm ? 0 : 0.28);
+  }
+  C.step = stride;
+  if (happy) y += Math.abs(Math.sin(t * 6)) * 0.14;
+  s.root.position.y = -0.2 + y;
+  s.root.rotation.z = lean;
+  squashScale(s.root, C.sq.step(dt, happy ? Math.sin(t * 12) * 0.035 : Math.sin(t * 2.2) * 0.008));   // ho ho ho
+  s.head.rotation.z = Math.sin(t * 1.6) * 0.06 + (happy ? Math.sin(t * 6) * 0.08 : 0);
+  s.head.rotation.x = happy ? -0.1 : 0;
+  const up = happy ? 2.5 + Math.sin(t * 12) * 0.2 : 0.3 + Math.sin(C.phase) * 0.35 * walk;
+  s.arms.forEach((a, i) => { a.rotation.z = C.az[i].step(dt, i ? up : -up); });
+  s.beard.rotation.z = C.beard.step(dt, -s.head.rotation.z * 0.5 - lean * 1.2);
+  s.beard.rotation.x = C.beardX.step(dt, happy ? Math.sin(t * 12) * 0.07 : 0);
+  s.bobble.rotation.z = C.bob.step(dt, Math.sin(t * 1.9) * 0.12 - lean * 2);
+  const lid = happy ? 0.4 : (t + 1.3) % 4.3 < 0.13 ? 0.12 : 1;
+  for (const x of s.eyes) x.scale.y = x.userData.h * lid;
+}
+
+/* ---------- presents that hop for joy ---------- */
+const hops = [];
+function cheer() {
+  room.presents.forEach((p, i) => { const h = (hops[i] ??= { y: 0, v: 0, wait: 0, sq: new Spring(230, 9) }); h.wait = rnd(0.02, 0.3); });
+}
+function updatePresents(dt) {
+  room.presents.forEach((p, i) => {
+    const h = hops[i];
+    if (!h) return;
+    if (h.wait > 0 && (h.wait -= dt) <= 0) { h.v = rnd(1.7, 2.6); h.sq.kick(2.2); }
+    if (h.v || h.y) {
+      h.v -= 11 * dt;
+      h.y += h.v * dt;
+      if (h.y <= 0) {
+        if (h.v < -0.9) { h.sq.kick(-1.6 + h.v * 0.3); h.v *= -0.38; } else h.v = 0;
+        h.y = 0;
+      }
+    }
+    p.position.y = p.userData.y + h.y;
+    p.rotation.z = h.y * (i % 2 ? 0.35 : -0.35);
+    squashScale(p, h.sq.step(dt, 0));
+  });
+}
+
+/* ---------- per-frame ---------- */
+let beltPos = 0, smoke = 0, glint = 0;
+const GLINTS = [() => { const a = rnd(-1.6, 1.6); return [Math.sin(a) * 1.04, 3.6 + rnd(-0.08, 0.1), -0.3 + Math.cos(a) * 1.04]; },   // the wreath
+  () => { const a = rnd(-1.3, 1.3); return [Math.sin(a), BENCH_Y - rnd(0.09, 0.21), Math.cos(a) * 1.03]; },                      // the brass round the bench
+  () => [rnd(-5, 5), BELT_Y - 0.4, BELT_Z + 0.53]];                                                                            // the brass under the belt
+export function update(dt, t, beltSpeed) {
+  clock = t;
+  beltPos = (beltPos + beltSpeed * dt) % 0.45;
+  room.slats.position.x = beltPos;
+  updateElf(dt, t);
+  updateSanta(dt, t);
+  updatePresents(dt);
+  updateBelt(dt, t, beltSpeed);
+  wobble(room.toyRig, toyW, dt);
+  wobble(room.box.rig, boxW, dt);
+  const g = gulp.step(dt, 0);
+  room.chute.scale.set(1 + g, 1 - g * 0.7, 1 + g);
+  room.chute.rotation.z = swingC.step(dt, 0) * 0.12;
+  for (const m of photos) m.rotation.z = m.userData.tilt + m.userData.swing.step(dt, 0);
+  party = Math.max(0, party - dt);
+  alarm = Math.max(0, alarm - dt * 1.3);
+  lightMood.party.value = Math.min(1, party);
+  lightMood.alarm.value = Math.min(1, alarm);
+  if (dimK !== dimTo) { dimK += clamp(dimTo - dimK, -dt * 0.8, dt * 0.8); lights(); }
+
+  smoke -= dt;
+  if (smoke <= 0) { smoke = 0.42; fx.puff(CHIMNEY[0], CHIMNEY[1], CHIMNEY[2], 1, 0xd5def2, { size: 0.085, power: 0.05, rise: 0.2, life: 2.6 }); }
+  glint -= dt;
+  if (glint <= 0) { glint = rnd(0.2, 0.5); const [x, y, z] = GLINTS[(Math.random() * GLINTS.length) | 0](); fx.sparks(x, y, z, 1, 0xffe8a8, { power: 0, size: 0.17, gravity: 0, up: 0, life: 0.7, spread: 0.02 }); }
+
+  // camera: a springy zoom, a little parallax with the pointer, and shakes
+  camera.zoom = cam.zoom.step(dt, 1 + 0.07 * moodK);
   shakeAmt = Math.max(0, shakeAmt - dt * 2.6);
-  const q = shakeAmt * shakeAmt * 0.16;
-  camera.position.set(home.x + Math.sin(t * 71) * q, home.y + Math.sin(t * 83 + 1) * q, home.z);
-  updatePuffs(dt);
+  const q = shakeAmt * shakeAmt * 0.17, calm = view.calm;
+  const x = cam.x.step(dt, calm ? 0 : (cam.px ?? 0) * 0.16), y = cam.y.step(dt, calm ? 0 : (cam.py ?? 0) * 0.07 + Math.sin(t * 0.37) * 0.015);
+  camera.position.set(home.x + x + Math.sin(t * 71) * q + Math.sin(t * 113) * q * 0.4, home.y + y + Math.sin(t * 83 + 1) * q, home.z);
+  camera.quaternion.copy(aim);
+  camera.rotateZ(Math.sin(t * 47) * q * 0.06);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  fx.update(dt, t, camera);
 }
 export function mood(m) { room.elf.mood = m; room.elf.t = 0; }
-export function render() { renderer.render(scene, camera); }
+let frameNo = 0;
+export function render() {
+  if (view.bloom) return pipeline.render();
+  if (++frameNo % 3 === 0) sun.shadow.needsUpdate = true;
+  renderer.render(scene, camera);
+}
 export function setPixelRatio(pr) { view.pr = pr; }
-export const warmUp = () => { boxPictures().forEach((t) => renderer.initTexture(t)); return renderer.compileAsync(scene, camera); };
+/** The fine look: glow, light shafts, dust and fresh shadows every frame. Slow machines turn it off. */
+export function setBloom(on) {
+  view.bloom = on;
+  sun.shadow.autoUpdate = on;
+  sun.shadow.needsUpdate = true;
+  fx.quality(on);
+}
+export async function warmUp() {
+  boxPictures().forEach((t) => renderer.initTexture(t));
+  await renderer.compileAsync(scene, camera);
+  render();
+}
 export const count = () => scene.children.length;   // for the tests

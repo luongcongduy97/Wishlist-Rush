@@ -10,7 +10,7 @@ function word(text, y, gap, total, base) {
   return ls.map((l, i) => {
     const [gw, d] = GLYPH[l], tilt = [-4, 3, -2, 4, -3, 2, -4, 3][(i + base) % 8], at = `transform="translate(${x} ${y + (i % 2) * 5}) rotate(${tilt} ${gw / 2} 50)"`;
     x += gw + gap;
-    return `<g ${at}><g class="ch" style="animation-delay:${(i + base) * 0.055}s"><path d="${d}" stroke="#4a1220" stroke-width="29"/><path d="${d}" stroke="#4a1220" stroke-width="29" transform="translate(0 7)"/><path d="${d}" stroke="#fffaf0" stroke-width="19"/><path d="${d}" stroke="${(i + base) % 2 ? '#2fa35a' : '#e2323f'}" stroke-width="19" stroke-dasharray="11 13" stroke-linecap="butt"/><path d="${d}" stroke="#fff" stroke-width="3.5" opacity=".65" transform="translate(-4.5 -3)"/></g></g>`;
+    return `<g ${at}><g class="ch" style="animation-delay:${(i + base) * 0.055}s"><g class="bob" style="animation-delay:${0.9 + (i + base) * 0.13}s"><path d="${d}" stroke="#4a1220" stroke-width="29"/><path d="${d}" stroke="#4a1220" stroke-width="29" transform="translate(0 7)"/><path d="${d}" stroke="#fffaf0" stroke-width="19"/><path d="${d}" stroke="${(i + base) % 2 ? '#2fa35a' : '#e2323f'}" stroke-width="19" stroke-dasharray="11 13" stroke-linecap="butt"/><path d="${d}" stroke="#fff" stroke-width="3.5" opacity=".65" transform="translate(-4.5 -3)"/></g></g></g>`;
   }).join('');
 }
 export const logo = (a, b) => `<svg viewBox="-16 -16 ${640} 280" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${word(a, 0, 15, 608, 0)}<g transform="translate(0 128)">${word(b, 0, 17, 608, 3)}</g></svg>`;

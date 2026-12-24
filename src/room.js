@@ -1,10 +1,12 @@
 // The workshop: wall, window, belt, bench, chute, presents, fairy lights, gift box, trays and frames.
 import * as THREE from 'three/webgpu';
-import { color, float, vec2, uv, time, mix, smoothstep, step, sin, fract, floor, positionWorld, instanceIndex, length, texture, mx_noise_float, vec3 } from 'three/tsl';
+import { color, float, vec2, uv, time, mix, smoothstep, step, sin, fract, floor, positionWorld, instanceIndex, length, texture, mx_noise_float, vec3, uniform, attribute, mod, positionLocal, abs, exp } from 'three/tsl';
 import { V, TAU, add, ball, lathe, disc, sweep, surface, rbox, ring, plate, paint, material, place, bake, blend, noise, smooth, lerp, seeded, starShape } from './kit.js';
 import { bow } from './parts.js';
 
 export const BELT_Y = 0.42, BELT_Z = 1.75, BENCH_Y = 1.02;
+export const CHIMNEY = [0.53, 1.68, -3.6];   // on the cottage outside: smoke starts here
+export const CANDLES = [[-1.12, 1.395, -2.19], [1.12, 1.395, -2.19]];
 const WX = 1.45, WB = 1.15, WT = 3.2;   // the window hole: half width, bottom, top
 const basic = (o) => new THREE.MeshBasicNodeMaterial(o);
 
@@ -131,14 +133,15 @@ const CHEAP = new Set(['matte', 'plush']);
 
 /* ---------- the gift box the toy is wrapped in ---------- */
 export function makeBox() {
-  const root = new THREE.Group();
+  const root = new THREE.Group(), rig = new THREE.Group();
+  root.add(rig);
   const bodyMat = mapped(kraft()), lidMat = mapped(kraft(), { color: 0xd8d8d8 });
   const ribbon = new THREE.MeshPhysicalNodeMaterial({ color: 0xffffff, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.2 });
   const mesh = (geo, m, y) => {
     const x = new THREE.Mesh(geo, m);
     x.position.y = y;
     x.castShadow = x.receiveShadow = true;
-    root.add(x);
+    rig.add(x);
     return x;
   };
   const body = mesh(rbox(1.25, 1.0, 1.1, 0.05, 3, 2), bodyMat, 0.5), lid = mesh(rbox(1.35, 0.22, 1.2, 0.045, 3, 2), lidMat, 1.04);
@@ -153,11 +156,13 @@ export function makeBox() {
   for (const m of bake(loops).children) { m.material = ribbon; bowMesh.add(m); }
   bowMesh.position.y = 1.24;
   bowMesh.rotation.x = -0.35;
-  root.add(bowMesh);
-  return { root, body, lid, r1, r2, bow: bowMesh, paper: 0 };
+  rig.add(bowMesh);
+  return { root, rig, body, lid, r1, r2, bow: bowMesh, paper: 0 };
 }
 export function boxReset(b) {
   b.paper = (b.paper + 1) % PAPERS.length;
+  b.rig.scale.setScalar(1);
+  b.rig.rotation.set(0, 0, 0);
   b.body.material.map = b.lid.material.map = kraft();
   b.r1.visible = b.r2.visible = b.bow.visible = false;
 }
@@ -167,6 +172,8 @@ export function boxStep(b, n) {
   b.r1.visible = b.r2.visible = n >= 2;
   b.bow.visible = n >= 3;
 }
+/** The colours of the paper and ribbon the box is being wrapped in. */
+export const boxColours = (b) => [...PAPERS[b.paper].slice(0, 2), RIBBONS[b.paper]];
 /** Draw the box textures early so wrapping never stalls. */
 export const boxPictures = () => [kraft(), ...PAPERS.map((p) => paper(...p))];
 
@@ -212,6 +219,15 @@ function present(g, [x, y, z], w, h, yaw, sheet, ribbon) {
   p.rotation.y = yaw;
   g.add(p);
   return p;
+}
+
+// a few meshes joined by material and hung from a pivot of their own, so they can move as one
+function loose(g, shift) {
+  const pivot = new THREE.Group(), joined = bake(g);
+  for (const m of joined.children) if (CHEAP.has(m.material.userData.kind)) plain(m);
+  if (shift) joined.position.set(...shift);
+  pivot.add(joined);
+  return pivot;
 }
 
 /* ---------- outside the window ---------- */
@@ -266,17 +282,62 @@ function outside(g) {
   for (const y of [0.15, 0.2]) put(place(new THREE.SphereGeometry(0.01, 8, 6), [sx, sy + y, sz + 0.095]), 0x17121f);
 }
 
-// Falling snow drawn in the shader: cells of soft dots, three layers deep.
+// Falling snow drawn in the shader: cells of soft dots, three layers deep, pushed about by gusts.
 function snowNode(p) {
   let sum = float(0);
-  for (const [scale, speed, size, seed] of [[7, 0.5, 0.16, 1], [11, 0.62, 0.17, 5], [17, 0.75, 0.2, 9]]) {
-    const q = p.mul(scale).add(vec2(sin(time.mul(0.5).add(seed).add(p.y.mul(3))).mul(0.3).add(seed * 3.7), time.mul(speed))), c = floor(q);
+  const gust = sin(time.mul(0.23)).mul(0.5).add(sin(time.mul(0.61).add(2)).mul(0.25));
+  for (const [scale, speed, size, seed, weight, drift] of [[3.6, 0.36, 0.16, 13, 0.6, 0.5], [8.5, 0.55, 0.17, 1, 1, 0.9], [15, 0.72, 0.2, 9, 0.75, 1.3]]) {
+    const q = p.mul(scale).add(vec2(sin(time.mul(0.5).add(seed).add(p.y.mul(3))).mul(0.34).add(seed * 3.7).add(gust.mul(drift)).add(time.mul(0.11 * drift)), time.mul(speed))), c = floor(q);
     const r = fract(sin(vec2(c.dot(vec2(127.1, 311.7)), c.dot(vec2(269.5, 183.3)))).mul(43758.5453));
     const d = length(fract(q).sub(0.5).sub(r.sub(0.5).mul(0.6)));
-    sum = sum.add(smoothstep(size * 0.4, size, d).oneMinus().mul(step(0.5, r.x)));
+    sum = sum.add(smoothstep(size * 0.25, size, d).oneMinus().mul(step(0.5, r.x)).mul(weight));
   }
   return sum.clamp(0, 1);
 }
+
+// Frost ferns and a soft haze, thick in the corners.
+const frost = () => picture('frost', 320, 224, (x, w, h) => {
+  const R = seeded(29);
+  for (const [cx, cy] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+    const haze = x.createRadialGradient(cx, cy, 0, cx, cy, 105);
+    haze.addColorStop(0, 'rgba(232,242,255,0.75)'); haze.addColorStop(0.55, 'rgba(232,242,255,0.22)'); haze.addColorStop(1, 'rgba(232,242,255,0)');
+    x.fillStyle = haze; x.fillRect(0, 0, w, h);
+    x.lineCap = 'round';
+    const fern = (px, py, a, len, wide) => {
+      if (len < 5) return;
+      const qx = px + Math.cos(a) * len, qy = py + Math.sin(a) * len;
+      x.strokeStyle = `rgba(245,250,255,${Math.min(0.7, len / 55)})`; x.lineWidth = wide;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(qx, qy); x.stroke();
+      fern(qx, qy, a + R(-0.25, 0.25), len * 0.72, wide * 0.75);
+      for (const k of [-1, 1]) fern(px + (qx - px) * 0.55, py + (qy - py) * 0.55, a + k * R(0.7, 1.1), len * 0.42, wide * 0.55);
+    };
+    const toward = Math.atan2(h / 2 - cy, w / 2 - cx);
+    for (let i = 0; i < 6; i++) fern(cx + R(-4, 4), cy + R(-4, 4), toward + R(-0.9, 0.9), R(18, 34), 2);
+    for (let i = 0; i < 160; i++) { const d = R(0, 1) ** 1.6 * 90, a = toward + R(-1.2, 1.2); x.fillStyle = `rgba(255,255,255,${R(0.2, 0.7) * (1 - d / 100)})`; x.fillRect(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.4, 1.4); }
+  }
+});
+
+// Santa's sleigh and two reindeer, small and dark against the sky, trailing gold dust.
+const sleigh = () => picture('sleigh', 320, 112, (x) => {
+  const R = seeded(9);
+  x.fillStyle = x.strokeStyle = '#0c1440';
+  x.lineCap = x.lineJoin = 'round';
+  const oval = (cx, cy, rx, ry, a = 0) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, a, 0, TAU); x.fill(); };
+  const line = (w, ...pts) => { x.lineWidth = w; x.beginPath(); pts.forEach(([a, b], i) => x[i ? 'lineTo' : 'moveTo'](a, b)); x.stroke(); };
+  for (const [cx, cy] of [[222, 56], [276, 44]]) {   // reindeer mid-leap
+    oval(cx, cy, 18, 8, -0.15);
+    line(6, [cx + 13, cy - 4], [cx + 21, cy - 18]);
+    oval(cx + 25, cy - 20, 8, 5, 0.3);
+    line(2.6, [cx + 22, cy - 25], [cx + 16, cy - 36], [cx + 22, cy - 31]); line(2.6, [cx + 25, cy - 25], [cx + 27, cy - 37], [cx + 32, cy - 33]);
+    line(3.6, [cx + 9, cy + 5], [cx + 20, cy + 15], [cx + 28, cy + 13]); line(3.6, [cx + 3, cy + 6], [cx + 9, cy + 20]);
+    line(3.6, [cx - 11, cy + 4], [cx - 22, cy + 16], [cx - 31, cy + 14]); line(3.6, [cx - 7, cy + 6], [cx - 8, cy + 21]);
+  }
+  line(1.6, [150, 66], [222, 54], [276, 42]);
+  x.beginPath(); x.moveTo(98, 54); x.quadraticCurveTo(100, 82, 126, 82); x.lineTo(148, 82); x.quadraticCurveTo(164, 78, 160, 58); x.quadraticCurveTo(150, 68, 126, 66); x.closePath(); x.fill();
+  line(3.4, [96, 90], [156, 90], [170, 80]); line(3, [112, 82], [110, 90]); line(3, [144, 82], [146, 90]);
+  oval(128, 56, 13, 15); oval(132, 36, 8, 8); line(4, [128, 32], [118, 25]); oval(116, 24, 4, 4); oval(108, 52, 14, 12);
+  for (let i = 0; i < 70; i++) { const k = R(0, 1) ** 1.4; x.fillStyle = `rgba(255,${210 + Math.round(R(0, 40))},130,${(1 - k) * 0.9})`; x.beginPath(); x.arc(94 - k * 92, 80 + R(-9, 9) * (0.4 + k), R(0.8, 2.6) * (1 - k * 0.5), 0, TAU); x.fill(); }
+});
 
 function buildWindow(g) {
   const mid = (WB + WT) / 2, H = WT - WB, plane = (w, h, m, x, y, z) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); g.add(p); return p; };
@@ -287,7 +348,12 @@ function buildWindow(g) {
     const m = length(u.sub(vec2(0.68, 0.72)).mul(vec2(1.35, 1))), moon = smoothstep(0.07, 0.078, m).oneMinus(), glow = smoothstep(0.0, 0.42, m).oneMinus().pow(2);
     const craters = smoothstep(0.05, 0.45, mx_noise_float(vec3(u.mul(34), 0.5))), face = mix(color(0xfff6cf), color(0xe6cf94), craters);
     const aurora = smoothstep(0.0, 0.22, sin(u.x.mul(9).add(time.mul(0.25))).mul(0.05).add(0.68).sub(u.y).abs()).oneMinus().pow(2).mul(sin(u.x.mul(31).add(time.mul(0.6))).mul(0.35).add(0.65));
-    sky.colorNode = mix(mix(color(0x4a6fc4), color(0x101a52), smoothstep(0.15, 0.85, u.y)), face, moon).add(color(0x8fa8ff).mul(glow).mul(0.35)).add(color(0x2fd3a0).mul(aurora).mul(0.22).mul(moon.oneMinus())).add(twinkle.mul(0.8));
+    // a shooting star every few seconds: a bright head with a thinning tail
+    const cycle = fract(time.div(6.5)).mul(6.5), flight = cycle.div(0.9), lane = fract(floor(time.div(6.5)).mul(0.618)), way = vec2(0.93, -0.37);
+    const head = vec2(lane.mul(0.45).add(0.12), float(0.93).sub(lane.mul(0.06))).add(way.mul(flight.mul(0.42))), rel = u.sub(head), along = rel.dot(way), across = abs(rel.dot(vec2(0.37, 0.93)));
+    const tail = smoothstep(-0.16, 0, along).mul(step(along, 0.006)).mul(exp(across.mul(across).mul(-60000)));
+    const shooting = tail.add(exp(rel.dot(rel).mul(-9000))).mul(step(cycle, 0.9)).mul(sin(flight.clamp(0, 1).mul(3.14159)));
+    sky.colorNode = mix(mix(color(0x4a6fc4), color(0x101a52), smoothstep(0.15, 0.85, u.y)), face, moon).add(color(0x8fa8ff).mul(glow).mul(0.45)).add(color(0x2fd3a0).mul(aurora).mul(0.3).mul(moon.oneMinus())).add(twinkle.mul(1.3)).add(color(0xdfeaff).mul(shooting).mul(1.6));
   }
   plane(5.4, 3.6, sky, 0, mid + 0.1, -4.75);
   outside(g);
@@ -295,6 +361,14 @@ function buildWindow(g) {
   snow.userData.backdrop = true;
   snow.opacityNode = snowNode(uv().mul(vec2(1.4, 1)).mul(0.62)).mul(0.92);
   plane(3.4, 2.4, snow, 0, mid, -3.0);
+  const fly = basic({ transparent: true, depthWrite: false, map: sleigh() });
+  fly.userData.backdrop = true;
+  fly.positionNode = positionLocal.add(vec3(mod(time.mul(0.3).add(6.2), 11).sub(5.5), sin(time.mul(1.4)).mul(0.05).add(time.mul(0.3).add(6.2).mod(11).mul(0.012)), 0));
+  plane(0.92, 0.322, fly, 0, WT - 0.4, -4.7);
+  // frost creeping in from the corners of the panes (drawn once: cheaper than working it out every frame)
+  const rime = basic({ transparent: true, depthWrite: false, map: frost() });
+  rime.userData.backdrop = true;
+  plane(WX * 2, H, rime, 0, mid, -2.52);
 
   // frame, glazing bars, sill and the board above
   const cream = 0xf6e7cd, trim = 0xe3c99c;
@@ -344,6 +418,7 @@ function buildWindow(g) {
 
 /* ---------- fairy lights ---------- */
 const BULBS = [0xff4d4d, 0xffc928, 0x4fd66a, 0x4fa8ff, 0xff7fd0];
+export const lightMood = { party: uniform(0), alarm: uniform(0) };
 function buildLights() {
   const N = 34, L = new THREE.Group(), at = (x) => 3.62 - 0.26 * Math.abs(Math.sin((x / 2.2) * Math.PI));
   const pts = [];
@@ -353,21 +428,27 @@ function buildLights() {
     const twist = Array.from({ length: 561 }, (_, i) => { const q = wire.getPoint(i / 560), a = i * 0.42 + k; return V(q.x, q.y + Math.sin(a) * 0.012, q.z + Math.cos(a) * 0.012); });
     L.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(twist), 560, 0.009, 4), new THREE.MeshStandardNodeMaterial({ color: k ? 0x2a5a45 : 0x1c3d33, roughness: 0.6 })));
   }
-  const blink = sin(time.mul(2.4).add(float(instanceIndex).mul(2.1))).mul(0.5).add(0.5);
-  const bulb = basic(); bulb.colorNode = blink.mul(0.9).add(0.45);
+  const i = float(instanceIndex), calm = sin(time.mul(2.4).add(i.mul(2.1))).mul(0.5).add(0.5), chase = sin(time.mul(13).sub(i.mul(0.9))).mul(0.5).add(0.5).pow(3);
+  const blink = mix(mix(calm, chase, lightMood.party), sin(time.mul(22)).mul(0.5).add(0.5), lightMood.alarm);
+  const tint = new Float32Array(N * 3), hue = mix(attribute('aTint', 'vec3'), vec3(1, 0.04, 0.03), lightMood.alarm);
+  const bulb = basic(); bulb.colorNode = hue.mul(blink.mul(1.25).add(0.5));
   const halo = basic({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  halo.opacityNode = smoothstep(0, 0.5, length(uv().sub(0.5))).oneMinus().pow(2.2).mul(blink.mul(0.6).add(0.12));
+  halo.colorNode = hue;
+  halo.opacityNode = smoothstep(0, 0.5, length(uv().sub(0.5))).oneMinus().pow(2.2).mul(blink.mul(0.65).add(0.12).add(lightMood.party.mul(0.18)));
   const drop = lathe([[0.001, -0.115], [0.022, -0.097], [0.052, -0.052], [0.062, -0.012], [0.05, 0.024], [0.026, 0.04], [0.001, 0.044]], 16, { steps: 10 });
   const socket = paint(place(disc(0.03, 0.055, 0.01, 12), [0, 0.06, 0]), 0x2f6b4c);
-  const a = new THREE.InstancedMesh(drop, bulb, N), b = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.75, 0.75), halo, N), c = new THREE.InstancedMesh(socket, material('vinyl'), N);
+  const halos = new THREE.PlaneGeometry(0.75, 0.75);
+  const a = new THREE.InstancedMesh(drop, bulb, N), b = new THREE.InstancedMesh(halos, halo, N), c = new THREE.InstancedMesh(socket, material('vinyl'), N);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = V(1, 1, 1);
-  for (let i = 0; i < N; i++) {
-    const x = -6.9 + i * 0.42, col = new THREE.Color(BULBS[i % 5]), p = V(x, at(x) - 0.085, 0.02);
-    m.compose(p, q.setFromEuler(e.set(0, 0, (((i * 53) % 9) - 4) * 0.07)), one);
-    a.setMatrixAt(i, m); c.setMatrixAt(i, m);
-    b.setMatrixAt(i, m.makeTranslation(x, p.y - 0.02, 0.05));
-    a.setColorAt(i, col); b.setColorAt(i, col);
+  for (let k = 0; k < N; k++) {
+    const x = -6.9 + k * 0.42, col = new THREE.Color(BULBS[k % 5]), p = V(x, at(x) - 0.085, 0.02);
+    m.compose(p, q.setFromEuler(e.set(0, 0, (((k * 53) % 9) - 4) * 0.07)), one);
+    a.setMatrixAt(k, m); c.setMatrixAt(k, m);
+    b.setMatrixAt(k, m.makeTranslation(x, p.y - 0.02, 0.05));
+    col.toArray(tint, k * 3);
   }
+  drop.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3));
+  halos.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3));
   a.frustumCulled = b.frustumCulled = c.frustumCulled = false;
   L.add(a, b, c);
   L.position.set(0, 0.12, -2.38);
@@ -477,32 +558,45 @@ export function buildRoom(scene) {
   g.add(rim);
   for (const y of [-0.09, -0.21]) add(g, 'metal', ring(1.0, 0.022, TAU, 96, 8), 0xe8b23a, { p: [0, Y + y, 0], r: [Math.PI / 2, 0, 0] });
 
-  // chute with a wreath round its mouth
-  add(g, 'metal', lathe([[0.7, 4.34], [0.74, 4.3], [0.8, 4.12], [0.9, 3.82], [0.99, 3.66], [0.98, 3.6], [0.93, 3.58]], 72), 0xf2b93b, { p: [0, 0, -0.3], side: THREE.DoubleSide });
-  add(g, 'paint', disc(0.66, 6, 0.02, 56), 0xc0392b, { p: [0, 7.3, -0.3] });
+  // chute with a wreath round its mouth (on its own, so it can gulp when a parcel goes up)
+  const chute = new THREE.Group();
+  add(chute, 'metal', lathe([[0.7, 4.34], [0.74, 4.3], [0.8, 4.12], [0.9, 3.82], [0.99, 3.66], [0.98, 3.6], [0.93, 3.58]], 72), 0xf2b93b, { p: [0, 0, -0.3], side: THREE.DoubleSide });
+  add(chute, 'paint', disc(0.66, 6, 0.02, 56), 0xc0392b, { p: [0, 7.3, -0.3] });
   for (const [r, y] of [[0.745, 4.31], [0.675, 4.62], [0.675, 5.55]]) {
-    add(g, 'metal', ring(r, 0.045, TAU, 72, 10), 0xf2b93b, { p: [0, y, -0.3], r: [Math.PI / 2, 0, 0] });
-    for (let i = 0; i < 20; i++) add(g, 'metal', ball(0.022, 0.022, 0.022, null, 8, 6), 0xfff0c0, { p: [Math.sin((i / 20) * TAU) * (r + 0.038), y, -0.3 + Math.cos((i / 20) * TAU) * (r + 0.038)] });
+    add(chute, 'metal', ring(r, 0.045, TAU, 72, 10), 0xf2b93b, { p: [0, y, -0.3], r: [Math.PI / 2, 0, 0] });
+    for (let i = 0; i < 20; i++) add(chute, 'metal', ball(0.022, 0.022, 0.022, null, 8, 6), 0xfff0c0, { p: [Math.sin((i / 20) * TAU) * (r + 0.038), y, -0.3 + Math.cos((i / 20) * TAU) * (r + 0.038)] });
   }
   const R = seeded(3), needle = () => new THREE.ConeGeometry(0.018, 0.22, 4, 1), up = V(0, 1, 0), q = new THREE.Quaternion(), e = new THREE.Euler();
   for (let i = 0; i < 620; i++) {
     const a = (i / 620) * TAU + R(-0.04, 0.04), sa = Math.sin(a), ca = Math.cos(a), r = 0.985 + R(-0.075, 0.075);
     const dir = V(ca, 0, -sa).multiplyScalar(i % 2 ? 1 : 0.6).add(V(sa * R(-0.8, 0.9), R(-0.75, 0.55), ca * R(-0.8, 0.9))).normalize();
     e.setFromQuaternion(q.setFromUnitVectors(up, dir));
-    add(g, 'matte', needle(), [0x1f6b3c, 0x2b8449, 0x175434, 0x3a9a52][i % 4], { p: [sa * r, 3.6 + R(-0.065, 0.055), -0.3 + ca * r], r: [e.x, e.y, e.z] });
+    add(chute, 'matte', needle(), [0x1f6b3c, 0x2b8449, 0x175434, 0x3a9a52][i % 4], { p: [sa * r, 3.6 + R(-0.065, 0.055), -0.3 + ca * r], r: [e.x, e.y, e.z] });
   }
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * TAU + 0.11, x = Math.sin(a) * 1.04, z = -0.3 + Math.cos(a) * 1.04;
-    if (i % 2) add(g, 'metal', ball(0.072, 0.072, 0.072, null, 22, 16), [0xe5383b, 0xffc631, 0x3f8fe0, 0xd9dee8][(i >> 1) % 4], { p: [x, 3.545, z] });
-    else for (const [dx, dy] of [[0, 0], [0.055, 0.02], [0.02, -0.045]]) add(g, 'gloss', ball(0.036, 0.036, 0.036, null, 12, 10), 0xe01f30, { p: [x + dx * Math.cos(a), 3.6 + dy, z - dx * Math.sin(a) + 0.04 * Math.cos(a)] });
+    if (i % 2) add(chute, 'metal', ball(0.072, 0.072, 0.072, null, 22, 16), [0xe5383b, 0xffc631, 0x3f8fe0, 0xd9dee8][(i >> 1) % 4], { p: [x, 3.545, z] });
+    else for (const [dx, dy] of [[0, 0], [0.055, 0.02], [0.02, -0.045]]) add(chute, 'gloss', ball(0.036, 0.036, 0.036, null, 12, 10), 0xe01f30, { p: [x + dx * Math.cos(a), 3.6 + dy, z - dx * Math.sin(a) + 0.04 * Math.cos(a)] });
   }
-  bow(g, 0xd92d3a, [0, 3.57, 0.77], 1.7);
+  bow(chute, 0xd92d3a, [0, 3.57, 0.77], 1.7);
 
-  // presents waiting on the right
-  present(g, [3.35, -0.55, -1.5], 1.1, 1.3, 0.2, PAPERS[2], 0xffd23f);
-  present(g, [3.3, 0.45, -1.5], 0.8, 0.7, -0.25, PAPERS[0], 0xfff6ea);
-  present(g, [4.3, -0.6, -1.2], 0.9, 1.2, -0.1, PAPERS[3], 0x9ff0d0);
-  present(g, [-3.6, -0.6, -1.4], 0.95, 1.15, 0.35, PAPERS[1], 0xe5383b);
+  // presents waiting on both sides, each able to hop for joy
+  const presents = [
+    [[3.35, -0.55, -1.5], 1.1, 1.3, 0.2, PAPERS[2], 0xffd23f],
+    [[3.3, 0.45, -1.5], 0.8, 0.7, -0.25, PAPERS[0], 0xfff6ea],
+    [[4.3, -0.6, -1.2], 0.9, 1.2, -0.1, PAPERS[3], 0x9ff0d0],
+    [[-3.6, -0.6, -1.4], 0.95, 1.15, 0.35, PAPERS[1], 0xe5383b],
+  ].map(([[x, y, z], w, h, yaw, sheet, ribbon]) => {
+    const own = new THREE.Group();
+    present(own, [0, h / 2, 0], w, h, yaw, sheet, ribbon);
+    const pivot = loose(own);
+    pivot.position.set(x, y - h / 2, z);
+    pivot.userData.y = pivot.position.y;
+    return pivot;
+  });
+  const mouth = loose(chute, [0, -3.6, 0.3]);
+  mouth.position.set(0, 3.6, -0.3);
+  scene.add(mouth, ...presents);
 
   // join everything that stands still: one mesh per material
   const still = bake(g);
@@ -512,5 +606,5 @@ export function buildRoom(scene) {
     if (m.material.userData.backdrop || m.material.userData.kind === 'plain' || m.material === brass || m.material === rail) m.castShadow = false;
   }
   scene.add(still);
-  return { slats: belt, lights };
+  return { slats: belt, lights, chute: mouth, presents };
 }

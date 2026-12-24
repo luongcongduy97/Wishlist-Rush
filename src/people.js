@@ -1,4 +1,5 @@
-// The elf and Santa. Each returns the handles the animation in scene.js moves: head, arms, eyes, mouth.
+// The elf and Santa. Each returns the handles the animation in scene.js moves: head, arms, eyes, mouth,
+// and the soft bits that swing on springs: hat, bobble, ears, beard.
 import * as THREE from 'three/webgpu';
 import { V, TAU, add, ball, lathe, sweep, surface, slab, rbox, ring, plate, warp, eye, paint, material, blend, noise, smooth, gauss, lerp, seeded, shade, heartShape } from './kit.js';
 
@@ -10,7 +11,15 @@ function curl(g, [x, y, z], r, colour, turn = 1, kind = 'plush') {
     const t = i / 11, a = t * TAU * 1.25 * turn + Math.PI / 2, k = r * (1 - t * 0.62);
     return [x + Math.cos(a) * k, y + Math.sin(a) * k - r, z + t * r * 0.5];
   });
-  add(g, kind, sweep(pts, (t) => r * 0.5 * (1 - t) + r * 0.2, { seg: 20, radial: 8 }), colour);
+  return add(g, kind, sweep(pts, (t) => r * 0.5 * (1 - t) + r * 0.2, { seg: 20, radial: 8 }), colour);
+}
+// give some of a model's meshes a pivot of their own (after the shading is baked, so they keep it)
+function joint(parent, meshes, pivot) {
+  const g = new THREE.Group();
+  g.position.set(...pivot);
+  for (const m of meshes) { m.geometry.translate(-pivot[0], -pivot[1], -pivot[2]); g.add(m); }
+  parent.add(g);
+  return g;
 }
 
 export function makeElf() {
@@ -47,13 +56,16 @@ export function makeElf() {
 
   // head
   add(head, 'skin', ball(0.415, 0.385, 0.37, (p, d) => { p.x *= 1 + 0.07 * gauss((d.y + 0.38) / 0.34) - 0.05 * smooth(0.5, 1, -d.y); p.z *= 1 + 0.02 * smooth(0, 1, -d.y); }, 56, 40), (q) => blend(SKIN, 0xf2ab85, smooth(0.05, -0.38, q.y) * 0.45));
+  const earMeshes = [];
   for (const s of [-1, 1]) {
     const ear = (grow, lift) => (u, v) => {
       const wide = 0.115 * grow * (1 - u ** 1.7) + 0.004, w = (v - 0.5) * 2 * wide;
       return V(s * (0.36 + u * 0.33 * grow), 0.0 + u * u * 0.2 + w, -0.02 - u * 0.07 + lift + Math.abs(v - 0.5) * 0.07 * (1 - u));
     };
-    add(head, 'skin', slab(ear(1, 0), 18, 14, (u) => 0.05 * (1 - u * 0.75) + 0.006), SKIN);
-    add(head, 'skin', slab(ear(0.74, 0.044), 14, 10, () => 0.012), 0xf08670, { soft: false });
+    earMeshes.push([
+      add(head, 'skin', slab(ear(1, 0), 18, 14, (u) => 0.05 * (1 - u * 0.75) + 0.006), SKIN),
+      add(head, 'skin', slab(ear(0.74, 0.044), 14, 10, () => 0.012), 0xf08670, { soft: false }),
+    ]);
     line(head, [[s * 0.072, 0.2, 0.362], [s * 0.148, 0.232, 0.348], [s * 0.228, 0.2, 0.31]], 0.015, 0x8a3c14);
     blush(head, s * 0.252, -0.095, 0.272, s * 0.72, 0xfa8d7c);
     for (const [dx, dy] of [[0, 0], [0.04, 0.012], [0.02, -0.022]]) add(head, 'matte', ball(0.007, 0.007, 0.004, null, 8, 6), 0xc9794c, { p: [s * (0.235 + dx), -0.055 + dy, 0.3 - dx * 0.6], r: [0, s * 0.72, 0], soft: false });
@@ -76,13 +88,13 @@ export function makeElf() {
   add(head, 'vinyl', ball(0.395, 0.3, 0.33, null, 36, 24), HAIR, { p: [0, 0.04, -0.075] });
   // floppy hat with a fur band, a bobble and holly
   const top = [[0, 0.2, -0.02], [0, 0.5, -0.05], [0.04, 0.76, -0.09], [0.22, 0.91, -0.1], [0.44, 0.86, -0.09], [0.55, 0.68, -0.07]];
-  add(head, 'felt', sweep(top, (t) => [0.37 * (1 - t) ** 0.92 + 0.028, 0.34 * (1 - t) ** 0.92 + 0.028], { seg: 54, radial: 40, caps: [0.12, 1], up: [1, 0, 0] }), (q) => blend(FOREST, LEAF, smooth(0.25, 0.85, q.y)));
+  const hatMeshes = [add(head, 'felt', sweep(top, (t) => [0.37 * (1 - t) ** 0.92 + 0.028, 0.34 * (1 - t) ** 0.92 + 0.028], { seg: 54, radial: 40, caps: [0.12, 1], up: [1, 0, 0] }), (q) => blend(FOREST, LEAF, smooth(0.25, 0.85, q.y)))];
   const band = Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * TAU; return [Math.sin(a) * 0.378, 0.235 + Math.cos(a) * 0.03, Math.cos(a) * 0.35 - 0.012]; });
-  add(head, 'plush', sweep(band, () => 0.062, { seg: 96, radial: 18, closed: true }), WHITE);
-  add(head, 'plush', ball(0.105, 0.105, 0.105, (p, d) => p.multiplyScalar(1 + 0.16 * (noise(d.x * 5, d.y * 5, d.z * 5) - 0.5)), 32, 24), WHITE, { p: [0.565, 0.6, -0.06] });
+  hatMeshes.push(add(head, 'plush', sweep(band, () => 0.062, { seg: 96, radial: 18, closed: true }), WHITE));
+  const tip = add(head, 'plush', ball(0.105, 0.105, 0.105, (p, d) => p.multiplyScalar(1 + 0.16 * (noise(d.x * 5, d.y * 5, d.z * 5) - 0.5)), 32, 24), WHITE, { p: [0.565, 0.6, -0.06] });
   const leaf = heartShape(0.13);
-  for (const turn of [0.85, -0.85]) add(head, 'vinyl', plate(leaf, 0.026, 0.01), 0x1f8a46, { p: [-0.21 - Math.sin(turn) * 0.05, 0.262 + Math.cos(turn) * 0.01, 0.335], r: [0, -0.55, turn], s: [0.7, 1.15, 1] });
-  for (const [dx, dy] of [[0, 0.012], [0.04, -0.012], [-0.005, -0.035]]) add(head, 'gloss', ball(0.027, 0.027, 0.027, null, 14, 10), 0xef2233, { p: [-0.21 + dx, 0.26 + dy, 0.358] });
+  for (const turn of [0.85, -0.85]) hatMeshes.push(add(head, 'vinyl', plate(leaf, 0.026, 0.01), 0x1f8a46, { p: [-0.21 - Math.sin(turn) * 0.05, 0.262 + Math.cos(turn) * 0.01, 0.335], r: [0, -0.55, turn], s: [0.7, 1.15, 1] }));
+  for (const [dx, dy] of [[0, 0.012], [0.04, -0.012], [-0.005, -0.035]]) hatMeshes.push(add(head, 'gloss', ball(0.027, 0.027, 0.027, null, 14, 10), 0xef2233, { p: [-0.21 + dx, 0.26 + dy, 0.358] }));
   head.position.y = 1.72;
 
   // arms hang from the shoulders
@@ -99,8 +111,12 @@ export function makeElf() {
   shade(body, { y0: 0, height: 0.5, ground: 0.2 });
   arms.forEach((a) => shade(a, { ground: 0 }));
   shade(head, { ground: 0, amount: 0.4 });
+  const bobble = joint(head, [tip], [0.54, 0.68, -0.065]), hat = joint(head, hatMeshes, [0, 0.24, -0.02]);
+  bobble.position.sub(hat.position);
+  hat.add(bobble);
+  const ears = earMeshes.map((m, i) => joint(head, m, [(i ? 1 : -1) * 0.36, 0, -0.02]));
   root.add(body, head);
-  return { root, body, head, arms, mouth, smile, eyes, mood: 'idle', t: 0 };
+  return { root, body, head, arms, mouth, smile, eyes, hat, bobble, ears, joints: [hat, bobble, ...ears], mood: 'idle', t: 0 };
 }
 
 export function makeSanta() {
@@ -124,17 +140,17 @@ export function makeSanta() {
   const head = new THREE.Group();
   add(head, 'skin', ball(0.43, 0.405, 0.4, null, 48, 34), (q) => blend(SKIN, 0xf09a80, smooth(0.1, -0.2, q.y) * 0.4));
   // beard: a soft bib with curls all over it
-  add(head, 'plush', ball(0.44, 0.43, 0.23, (p, d) => {
+  const beardMeshes = [add(head, 'plush', ball(0.44, 0.43, 0.23, (p, d) => {
     p.multiplyScalar(1 + 0.2 * (noise(d.x * 4 + 2, d.y * 4, d.z * 4) - 0.5));
     if (d.y > 0.35) p.y -= (d.y - 0.35) * 0.2;
     p.x *= 1 - 0.32 * smooth(0.2, 1, -d.y);
     p.z += 0.27 * smooth(0.25, -0.9, d.y);
-  }, 56, 40), (q) => blend(0xd9dcea, WHITE, smooth(-0.85, -0.25, q.y)), { p: [0, -0.42, 0.24] });
+  }, 56, 40), (q) => blend(0xd9dcea, WHITE, smooth(-0.85, -0.25, q.y)), { p: [0, -0.42, 0.24] })];
   const R = seeded(11);
   for (const [y, n, w, z] of [[-0.29, 6, 0.34, 0.44], [-0.43, 6, 0.34, 0.54], [-0.57, 5, 0.27, 0.63], [-0.7, 3, 0.15, 0.69], [-0.79, 1, 0, 0.7]])
     for (let i = 0; i < n; i++) {
       const x = n > 1 ? (i / (n - 1) - 0.5) * 2 * w : 0;
-      curl(head, [x + R(-0.02, 0.02), y + R(-0.02, 0.02), z - Math.abs(x) * 0.22], R(0.06, 0.078), WHITE, x < 0 ? -1 : 1);
+      beardMeshes.push(curl(head, [x + R(-0.02, 0.02), y + R(-0.02, 0.02), z - Math.abs(x) * 0.22], R(0.06, 0.078), WHITE, x < 0 ? -1 : 1));
     }
   for (const s of [-1, 1]) {
     // side whiskers, moustache, brows, spectacles
@@ -154,7 +170,7 @@ export function makeSanta() {
   add(head, 'felt', sweep(top, (t) => [0.4 * (1 - t) ** 0.85 + 0.035, 0.37 * (1 - t) ** 0.85 + 0.035], { seg: 54, radial: 40, caps: [0.12, 1], up: [1, 0, 0] }), (q) => blend(DEEP, RED, smooth(0.25, 0.8, q.y)));
   const band = Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * TAU; return [Math.sin(a) * 0.4, 0.25 + Math.cos(a) * 0.035, Math.cos(a) * 0.376 - 0.025]; });
   add(head, 'plush', sweep(band, () => 0.085, { seg: 96, radial: 20, closed: true }), WHITE);
-  add(head, 'plush', ball(0.135, 0.135, 0.135, (p, d) => p.multiplyScalar(1 + 0.16 * (noise(d.x * 5, d.y * 5, d.z * 5) - 0.5)), 32, 24), WHITE, { p: [0.65, 0.47, -0.07] });
+  const tip = add(head, 'plush', ball(0.135, 0.135, 0.135, (p, d) => p.multiplyScalar(1 + 0.16 * (noise(d.x * 5, d.y * 5, d.z * 5) - 0.5)), 32, 24), WHITE, { p: [0.65, 0.47, -0.07] });
   head.position.y = 2.08;
   root.add(head);
 
@@ -171,5 +187,6 @@ export function makeSanta() {
   shade(root, { height: 0.5, ground: 0.22 });
   arms.forEach((a) => shade(a, { ground: 0 }));
   shade(head, { ground: 0, amount: 0.32 });
-  return { root, head, arms, eyes, mood: 'idle' };
+  const beard = joint(head, beardMeshes, [0, -0.2, 0.3]), bobble = joint(head, [tip], [0.63, 0.57, -0.08]);
+  return { root, head, arms, eyes, beard, bobble, joints: [beard, bobble], mood: 'idle' };
 }

@@ -4,6 +4,7 @@ import * as S from './scene.js';
 import { PARTS, TOY_PARTS, layout } from './parts.js';
 import { WISHES, ACTS, WRONG, LATE, SANTA, RANKS } from './wishes.js';
 import * as A from './audio.js';
+import * as U from './ui.js';
 import { logo } from './logo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -86,20 +87,28 @@ function spawn(id, x) {
 function clearBelt() { [...belt.items.map((i) => i.root), ...flying].forEach(S.drop); belt.items = []; flying.clear(); }
 
 /* ---------- letter ---------- */
-function rich(node, text) {   // *bold* and ~struck~, built from text nodes only
+function rich(node, text, step = 0.035) {   // *bold* and ~struck~, built from text nodes only; each word arrives in turn
   node.textContent = '';
+  let n = 0;
   for (const bit of text.split(/(\*[^*]+\*|~[^~]+~)/)) {
     if (!bit) continue;
-    if (bit[0] === '*') node.append(el('b', '', bit.slice(1, -1)));
-    else if (bit[0] === '~') node.append(el('s', '', bit.slice(1, -1)));
-    else node.append(bit);
+    const mark = bit[0] === '*' ? 'b' : bit[0] === '~' ? 's' : '';
+    const host = mark ? el(mark) : node;
+    for (const word of (mark ? bit.slice(1, -1) : bit).split(/(\s+)/)) {
+      if (!word) continue;
+      if (/^\s+$/.test(word)) { host.append(word); continue; }
+      const w = el('i', 'w', word);
+      w.style.animationDelay = `${(n++ * step).toFixed(3)}s`;
+      host.append(w);
+    }
+    if (mark) node.append(host);
   }
 }
 function showLetter(w) {
   const L = $('letter');
   L.className = 'letter in' + (w.santa ? ' santa' : '');
   $('l-hi').textContent = w.santa ? 'Dear elf,' : 'Dear Santa,';
-  rich($('l-text'), w.text);
+  rich($('l-text'), w.text, 0.045);
   $('l-from').textContent = w.santa ? 'S. Claus, age 1,756' : `${w.name}, ${w.who ? w.who + ', ' : ''}age ${w.age}`;
   const list = $('l-list');
   list.textContent = '';
@@ -126,15 +135,21 @@ function tick(p) {
   li.textContent = '';
   li.append(img(p), el('span', '', PARTS[p].label));
   li.classList.add('ok');
+  U.sparkle(li, 18);
 }
-function stamp(text, cls) { const s = $('l-stamp'); s.textContent = text; s.className = 'stamp on ' + cls; }
+function stamp(text, cls) {
+  const s = $('l-stamp');
+  s.textContent = text;
+  s.className = 'stamp on ' + cls;
+  after(0.18, () => U.sparkle(s, cls === 'good' ? 24 : 10, cls === 'good' ? undefined : ['#d92d3a', '#7a1f2a', '#ffb0a8']));
+}
 
 /* ---------- small UI ---------- */
 let sayJob = null;
 function say(who, text, bad, sec = 2.3) {
   const b = $('say');
   $('say-who').textContent = who;
-  $('say-text').textContent = text;
+  rich($('say-text'), text, 0.04);
   b.className = 'say';
   void b.offsetWidth;
   b.className = 'say on' + (bad ? ' bad' : '');
@@ -151,7 +166,9 @@ function pop(big, small) {
 }
 function hint(text) { const h = $('hint'); h.textContent = text || ''; h.classList.toggle('on', !!text); }
 function banner(title, sub) {
-  $('ban-t').textContent = title;
+  $('ban-t').textContent = '';
+  [...title].forEach((c, i) => { const n = el('i', 'w', c === ' ' ? '\u00a0' : c); n.style.animationDelay = `${0.12 + i * 0.055}s`; $('ban-t').append(n); });
+  U.rain(0.7, 'snow');
   $('ban-s').textContent = sub;
   $('banner').className = 'banner';
   void $('banner').offsetWidth;
@@ -162,12 +179,14 @@ function hud() {
   if (!c.children.length) for (let i = 0; i < MAX_COOKIES; i++) c.append($('cookie').content.cloneNode(true));
   [...c.children].forEach((n, i) => n.classList.toggle('eaten', i >= G.cookies));
   c.setAttribute('aria-label', `${G.cookies} cookies left`);
-  $('score').textContent = G.score.toLocaleString('en-US');
+  U.score($('score'), G.score);
   $('count').textContent = G.wish < 0 ? '' : G.wish < WISHES.length ? `Letter ${G.wish + 1} of ${WISHES.length}` : 'Last letter';
 }
 function screen(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
   document.body.classList.toggle('playing', !id);
+  U.snowfall(id && id !== 'boot' && id !== 'end');
+  if (id) { S.hover(null); document.body.style.cursor = ''; }
 }
 
 /* ---------- menu, pause, sound settings ---------- */
@@ -183,10 +202,12 @@ function reset() {
   S.clearPhotos();
   belt.on = true;
   belt.queue = null;
-  S.setMood(0);
+  S.calmDown();
   setPaused(false);
   $('say').className = 'say';
   $('letter').className = 'letter';
+  $('timer').classList.remove('low');
+  $('vignette').className = '';
   $('banner').className = 'banner';
   $('pop').className = '';
   hint('');
@@ -205,8 +226,8 @@ function toTitle() {
 function demo(i) {   // the title screen shows off finished toys
   clearToy();
   const g = S.toy(WISHES[i].parts), t = S.actors.toy;
-  t.add(g);
-  S.burst(0, 1.6, 0.4, 10, [0xffffff, 0xffe08a], 2, 0.13);
+  S.actors.toyRig.add(g);
+  S.flourish();
   tween(0.5, (e) => t.scale.setScalar(Math.max(0.01, e)), ease.back);
   tween(3, (_, k) => { t.rotation.y = -0.5 + k * 1.2; }, ease.lin);
   if (Math.random() < 0.5) S.mood('yay');
@@ -287,7 +308,8 @@ function grab(it) {
   const i = belt.items.indexOf(it);
   if (i >= 0) belt.items.splice(i, 1);
   S.mood('grab');
-  S.toStage(it.obj, S.actors.toy);
+  S.pluck(it.root);
+  S.toStage(it.obj, S.actors.toyRig);
   S.drop(it.root);
   toyParts.push({ id: it.id, obj: it.obj });
   arrange();
@@ -302,16 +324,13 @@ function arrange() {
       if (far) p.obj.position.y += Math.sin(k * Math.PI) * 0.7;
       p.obj.rotation.y = r0 * (1 - e) + (far ? e * Math.PI * 2 : 0);
       p.obj.scale.setScalar(s0 + (1 - s0) * e);
-    }, far ? ease.io : ease.out, () => { p.obj.rotation.y = 0; if (far) { squash(); A.play('land'); S.burst(to.x, S.BENCH_Y + to.y + 0.3, 0.3, 6, [0xffffff, 0xffe08a], 1.6, 0.1); } });
+      if (far && k > 0.06 && k < 0.94) S.trail(p.obj);
+    }, far ? ease.io : ease.out, () => { p.obj.rotation.y = 0; if (far) { S.land(S.BENCH_Y + to.y); A.play('land'); } });
     p.job = jobs[jobs.length - 1];
   }
 }
-function squash(a = 0.22) {
-  const t = S.actors.toy;
-  tween(0.35, (_, k) => { const s = Math.sin(k * Math.PI * 3) * (1 - k) * a; t.scale.set(1 + s, 1 - s, 1 + s); }, ease.lin, () => t.scale.setScalar(1));
-}
 function clearToy() {
-  S.actors.toy.clear();
+  S.actors.toyRig.clear();
   S.actors.toy.visible = true;
   S.actors.toy.position.set(0, S.BENCH_Y, 0);
   S.actors.toy.scale.setScalar(1);
@@ -322,11 +341,7 @@ function fling(it) {
   const i = belt.items.indexOf(it);
   if (i >= 0) belt.items.splice(i, 1);
   flying.add(it.root);
-  const p = it.root.position.clone(), dir = Math.random() < 0.5 ? -1 : 1;
-  tween(0.95, (_, k) => {
-    it.root.position.set(p.x + dir * k * 2.2, p.y + 5.2 * k - 7.5 * k * k, p.z + k * 2.2);
-    it.root.rotation.set(k * 5, 0, -dir * k * 9);
-  }, ease.lin, () => { S.drop(it.root); flying.delete(it.root); });
+  S.fling(it, () => flying.delete(it.root));
 }
 function loseCookie() {
   G.cookies--;
@@ -335,8 +350,10 @@ function loseCookie() {
   $('cookies').classList.remove('hit');
   void $('cookies').offsetWidth;
   $('cookies').classList.add('hit');
-  S.mood('oops');
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) S.shake(1);
+  U.crumbs($('cookies').children[G.cookies]);
+  U.flash();
+  S.oops();
+  if (!S.view.calm) S.shake(1);
 }
 const voice = (w, line, wait = 0) => after(wait, () => A.speak(w.voice || (w.age > 60 ? 'old' : 'kid'), line, w.age));
 function mistake(id) {
@@ -370,6 +387,7 @@ function lose() {
   G.state = 'over';
   hint('');
   belt.target = 0;
+  S.dim(1);
   A.setMusic(null);
   after(0.9, () => A.play('lose'));
   after(1.7, () => {
@@ -395,7 +413,7 @@ function stats(box) {
 
 /* ---------- wrap and send ---------- */
 function built() {
-  S.mood('yay');
+  S.celebrate();
   const t = S.actors.toy;
   tween(0.6, (e) => { t.rotation.y = e * Math.PI * 2; t.position.y = S.BENCH_Y + Math.sin(e * Math.PI) * 0.35; }, ease.io, () => { t.rotation.y = 0; });
   after(0.7, () => {
@@ -405,7 +423,7 @@ function built() {
     tween(0.22, (e) => { t.scale.setScalar(1 - 0.95 * e); }, ease.in, () => { t.visible = false; });
     tween(0.35, (e) => { b.scale.setScalar(Math.max(0.01, e)); }, ease.back);
     A.play('poof');
-    S.burst(0, 1.5, 0.4, 14, [0xffffff, 0xf3e3c8], 2.2, 0.22, 2);
+    S.poof();
     G.taps = 0;
     G.state = G.state === 'santa-built' ? 'santa-wrap' : 'wrap';
     if (G.left && G.left < 4) G.left = 4;
@@ -419,9 +437,6 @@ function tapStage() {
     G.lock = now + 0.08;
     S.box.step(G.taps);
     A.play('wrap', G.taps);
-    const b = S.actors.box.root;
-    tween(0.28, (_, k) => { const s = Math.sin(k * Math.PI * 2.5) * (1 - k) * 0.2; b.scale.set(1 + s, 1 - s, 1 + s); }, ease.lin, () => b.scale.setScalar(1));
-    S.burst(0, 1.6, 0.7, 5, [0xffe08a, 0xffffff], 1.8, 0.09);
     if (G.taps < 3) return hint(`Wrap it! Tap ${3 - G.taps} more`);
     G.state = G.state === 'wrap' ? 'send' : 'santa-send';
     G.lock = now + 0.2;
@@ -432,11 +447,19 @@ function tapStage() {
 function send() {
   G.state = 'sent';
   hint('');
+  $('timer').classList.remove('low');
   A.play('send');
   const b = S.actors.box.root, w = wish;
-  tween(0.14, (e) => { b.scale.set(1 + 0.2 * e, 1 - 0.3 * e, 1 + 0.2 * e); }, ease.out, () => {
-    S.burst(0, 1.2, 0.3, 14, [0xffffff, 0xe5383b, 0x3fa95a, 0xffd23f], 3, 0.13);
-    tween(0.4, (e) => { b.position.y = S.BENCH_Y + e * 6; b.scale.set(1 - 0.3 * e, 1 + 0.4 * e, 1 - 0.3 * e); }, ease.in, () => { b.visible = false; });
+  tween(0.16, (e) => { b.scale.set(1 + 0.22 * e, 1 - 0.32 * e, 1 + 0.22 * e); }, ease.out, () => {
+    S.launch();
+    let gone = false;
+    tween(0.42, (e, k) => {
+      b.position.y = S.BENCH_Y + e * 6;
+      b.rotation.y = k * k * 5;
+      b.scale.set(1 - 0.3 * e, 1 + 0.45 * e, 1 - 0.3 * e);
+      if (!gone && b.position.y > 3.2) { gone = true; S.swallow(); }
+      else if (!gone) S.trail(b, 0.2, undefined, 2);
+    }, ease.in, () => { b.visible = false; b.rotation.y = 0; });
   });
   G.granted++;
   G.streak++;
@@ -445,6 +468,7 @@ function send() {
   G.score += gain;
   G.done.push(i);
   pop(`+${gain}`, G.streak > 2 ? `${G.streak} in a row!` : fast > 0.72 && w.time ? 'Speedy!' : '');
+  U.sparkle($('pop'), 26 + Math.min(G.streak, 6) * 6);
   after(0.55, () => {
     const m = S.addPhoto(i, pics['toy' + i], w.name), s0 = m.scale.x, z = m.position.z;
     tween(0.3, (e) => { m.scale.setScalar(s0 * (2.2 - 1.2 * e)); m.position.z = z + 0.6 * (1 - e); }, ease.in, () => A.play('land'));
@@ -487,7 +511,8 @@ function askSanta() {
   after(0.2, () => A.play('step'));
   const s = S.actors.santa.root, x0 = S.view.right + 1.5;
   s.visible = true;
-  tween(1.5, (e, k) => { s.position.x = x0 + (santaX() - x0) * e; s.rotation.z = Math.sin(k * 22) * 0.05 * (1 - k); }, ease.out);
+  s.position.x = x0;
+  tween(1.5, (e) => { s.position.x = x0 + (santaX() - x0) * e; }, ease.out);
   const elf = S.actors.elf.root, e0 = elf.position.x;
   tween(1.1, (e) => { elf.position.x = e0 + (-santaX() - e0) * e; }, ease.io);
   after(1.7, () => santaSays(SANTA.asked[0], 1.6));
@@ -519,10 +544,10 @@ function giveSanta() {
   G.state = 'santa-given';
   hint('');
   const b = S.actors.box.root, t = S.actors.toy, sx = santaX();
-  tween(0.7, (e, k) => { b.position.set(sx * 0.62 * e, S.BENCH_Y + Math.sin(k * Math.PI) * 1.1 - 0.3 * e, 0.75 * e); }, ease.io);
+  tween(0.7, (e, k) => { b.position.set(sx * 0.62 * e, S.BENCH_Y + Math.sin(k * Math.PI) * 1.1 - 0.3 * e, 0.75 * e); if (k < 0.95) S.trail(b, 0.6, undefined, 2); }, ease.io);
   after(1.3, () => {
     b.visible = false;
-    S.burst(sx * 0.62, 1.5, 0.9, 40, [0xffffff, 0xe5383b, 0x3fa95a, 0xffd23f], 3.4, 0.16);
+    S.gift(sx * 0.62, 0.92, 0.95);
     t.visible = true;
     t.position.set(sx * 0.62, 0.9, 0.95);
     tween(0.5, (e) => t.scale.setScalar(Math.max(0.01, e)), ease.back);
@@ -540,6 +565,7 @@ function giveSanta() {
     saveBest();
     $('end-line').textContent = SANTA.end[G.gift];
     stats($('end-stats'));
+    U.rain(5);
     $('end-stats').firstChild.firstChild.textContent = `${G.granted} of ${WISHES.length + 1}`;
     $('end-rank').textContent = `Your new job title: ${RANKS[G.cookies]}`;
     const row = $('end-toys');
@@ -564,7 +590,15 @@ function hit(x, y) {
   }
   return best;
 }
+function move(e) {
+  if (e.clientX == null) return;
+  S.pointer(e.clientX, e.clientY);
+  const over = e.pointerType === 'mouse' && !paused && document.body.classList.contains('playing') && (G.state === 'pick' || G.state === 'santa-pick') ? hit(e.clientX, e.clientY) : null;
+  S.hover(over?.root ?? null);
+  document.body.style.cursor = over ? 'pointer' : '';
+}
 function down(e) {
+  S.pointer(e.clientX, e.clientY);
   if (paused || !document.body.classList.contains('playing') || e.button > 0 || e.target?.closest?.('button, .screen')) return;
   if (G.state === 'pick' || G.state === 'santa-pick') { const it = hit(e.clientX, e.clientY); if (it) choose(it); } else tapStage();
 }
@@ -597,17 +631,21 @@ function frame(ms) {
   const raw = (ms - last) / 1000;
   last = ms;
   if (!paused) for (let i = window.__wr?.speed ?? 1; i > 0; i--) step(clamp(raw, 0, 0.05));
+  U.update(clamp(raw, 0, 0.05));
   guide();
   A.musicTick();
   S.render();
   if (!document.hidden && raw < 1.5 && (window.__wr?.speed ?? 1) > 0) {   // (a game held still for a photo stays sharp)
     // under 10 frames a second the game clock cannot keep up: go straight to half resolution (not for a one-off stall)
     if (raw > 0.1) { crawl += raw; crawled++; } else crawl = crawled = 0;
-    if (crawl > 1.5 && crawled >= 6 && S.view.pr > 0.5) { S.setPixelRatio(0.5); crawl = crawled = 0; fit(); }
+    if (crawl > 1.5 && crawled >= 6 && (S.view.bloom || S.view.pr > 0.5)) { if (S.view.bloom) S.setBloom(false); else { S.setPixelRatio(0.5); fit(); } crawl = crawled = 0; }
   }
-  if (raw < 0.25 && !document.hidden && ++frames > 30) {   // drop resolution on slow machines, never below 0.75x
+  if (raw < 0.25 && !document.hidden && ++frames > 30) {   // slow machines lose the glow first, then resolution (never below 0.75x)
     slow = slow * 0.95 + raw * 0.05;
-    if (slow > 0.026 && S.view.pr > 0.75) { S.setPixelRatio(Math.max(0.75, S.view.pr - 0.25)); slow = 0.016; frames = 0; fit(); }
+    if (slow > 0.026 && (S.view.bloom || S.view.pr > 0.75)) {
+      if (S.view.bloom) S.setBloom(false); else { S.setPixelRatio(Math.max(0.75, S.view.pr - 0.25)); fit(); }
+      slow = 0.016; frames = 0;
+    }
   }
 }
 function fit() {
@@ -627,6 +665,8 @@ function placeElf() { S.actors.elf.root.position.x = S.view.portrait ? 1.45 : 1.
 async function boot() {
   const bar = (p) => { $('load').style.width = p + '%'; };
   bar(15);
+  S.view.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  U.init(S.view.calm);
   const r = await S.init($('stage'));
   bar(45);
   S.setPixelRatio(1);
@@ -640,6 +680,7 @@ async function boot() {
   bar(100);
   addEventListener('resize', fit);
   addEventListener('pointerdown', down);
+  addEventListener('pointermove', move);
   addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (canPause()) setPaused(true); }
