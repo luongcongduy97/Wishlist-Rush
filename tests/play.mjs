@@ -58,7 +58,7 @@ async function endings(name, opts, gifts) {
   const { page, shot, done } = await open(name, opts);
   for (const gift of gifts) {
     const r = await run(page, { gift, from: gift === gifts[0] ? 0 : 11 });
-    check(`${name}: win with ${gift}`, r.state === 'end' && (gift !== gifts[0] || r.granted === 13), JSON.stringify(r));
+    check(`${name}: win with ${gift}`, r.state === 'end' && (gift !== gifts[0] || r.granted === 13) && (await page.locator('#end-toys img').count()) === 13, JSON.stringify(r));
     check(`${name}: end screen shown`, await page.isVisible('#end'));
     await shot('end-' + gift, 2000);
   }
@@ -69,6 +69,19 @@ async function endings(name, opts, gifts) {
 async function losing(name, opts) {
   const { page, shot, done } = await open(name, opts);
   const after = () => page.evaluate(() => { __wr.speed = 0; for (let i = 0; i < 120; i++) __wr.step(1 / 60); __wr.speed = 1; });
+  const orphans = await page.evaluate(() => {   // restart while a wrong part is still flying
+    __wr.speed = 0;
+    const base = () => __wr.S.count() - __wr.belt.items.length;
+    __wr.start(0);
+    const before = base();
+    for (let i = 0; i < 400 && !(__wr.G.state === 'pick' && __wr.belt.items.some((x) => !__wr.wish.parts.includes(x.id))); i++) __wr.step(1 / 60);
+    __wr.choose(__wr.belt.items.find((x) => !__wr.wish.parts.includes(x.id)));
+    __wr.step(1 / 60);
+    const flying = __wr.G.wrong;
+    __wr.start(0);
+    return { flying, left: base() - before };
+  });
+  check(`${name}: restart leaves nothing behind`, orphans.flying === 1 && orphans.left === 0, JSON.stringify(orphans));
   let r = await run(page, { slip: 1 });
   await after();
   check(`${name}: five wrong parts lose`, r.state === 'over' && r.wrong === 5 && (await page.isVisible('#over')), await page.textContent('#over-line'));
@@ -80,20 +93,48 @@ async function losing(name, opts) {
   check(`${name}: running out of time loses`, r.state === 'over' && r.wrong === 0, `${r.time}s, ${await page.textContent('#over-line')}`);
   r = await run(page, { slip: 0.12 });
   check(`${name}: a few mistakes are survivable`, ['end', 'over'].includes(r.state), JSON.stringify(r));
+  await done();
+}
+async function menus(name, opts) {
+  const { page, shot, done } = await open(name, opts);
+  const press = (sel) => (opts.hasTouch ? page.tap(sel) : page.click(sel));
+  for (const [id, words] of [['ai', /generative AI/], ['credits', /public domain[\s\S]*three\.js/], ['sound', /Music/]]) {
+    await press(`[data-open="${id}"]`);
+    check(`${name}: ${id} dialog opens`, (await page.isVisible('#' + id)) && words.test(await page.textContent('#' + id)));
+    await shot(id, 200);
+    await press(`#${id} [data-close]`);
+  }
+  await press('#play');
+  await page.waitForFunction(() => __wr.G.state === 'pick', null, { timeout: 25000 });
+  const sound = await page.evaluate(() => __wr.audio.audioState());
+  check(`${name}: music is playing`, sound.ctx === 'running' && sound.song === 'jingle' && sound.beat > 0, JSON.stringify(sound));
+  await press('#pause-btn');
+  const t0 = await page.evaluate(() => __wr.now());
+  await page.waitForTimeout(500);
+  check(`${name}: pause stops the clock`, (await page.isVisible('#pause')) && t0 === (await page.evaluate(() => __wr.now())));
+  await page.locator('#pause [data-vol="music"]').fill('20');
+  await shot('pause');
+  await press('#resume');
+  await page.waitForTimeout(400);
+  check(`${name}: resume continues`, await page.evaluate((t) => __wr.now() > t && document.getElementById('pause').hidden && __wr.G.cookies === 5, t0));
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  check(`${name}: leaving the tab pauses`, await page.evaluate(() => __wr.paused));
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+  await press('#quit');
+  check(`${name}: back to the menu`, await page.isVisible('#title'));
   await page.reload();
-  await page.waitForSelector('#title:not([hidden])');
-  await page.click('#about-open');
-  check(`${name}: AI disclosure opens`, await page.isVisible('#about') && /generative AI/.test(await page.textContent('#about')));
-  await shot('about');
-  await page.click('#about-close');
+  await page.waitForSelector('#title:not([hidden])', { timeout: 40000 });
+  check(`${name}: volume is remembered`, (await page.locator('#sound [data-vol="music"]').inputValue()) === '20');
   await done();
 }
 const desktop = { viewport: { width: 1280, height: 720 } }, embed = { viewport: { width: 960, height: 540 } };
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, wide = { viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true };
 const jobs = [
   () => realInput('mouse', embed), () => realInput('touch', phone), () => realInput('touch-wide', wide),
-  () => endings('desktop', desktop, ['socks', 'cocoa', 'pillow', 'hug']), () => endings('phone', phone, ['hug']), () => losing('lose', embed),
+  () => endings('desktop', desktop, ['socks', 'cocoa', 'pillow', 'hug']), () => endings('phone', phone, ['hug']), () => losing('lose', embed), () => menus('menu', desktop), () => menus('menu-touch', phone),
 ];
+const only = process.argv[2];   // optional: part of a test name, to run a subset
+if (only) jobs.splice(0, jobs.length, ...jobs.filter((j) => new RegExp(only).test(String(j))));
 const guard = (j) => j().catch((e) => check('crashed', false, e.message.split('\n')[0]));
 await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await guard(jobs.shift()); }));
 await browser.close();

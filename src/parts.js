@@ -1,11 +1,17 @@
 // Every toy part in the game. Models are built from primitives, no asset files.
 // slot: main = the toy itself, base = goes under it, hat / face / back = worn by it.
 import * as THREE from 'three/webgpu';
+import { normalView, positionViewDirection, materialColor, materialEmissive } from 'three/tsl';
 
+const rim = normalView.dot(positionViewDirection).saturate().oneMinus().pow(3).mul(0.55);
 const mats = new Map();
 export function mat(color, o = {}) {
   const key = color + JSON.stringify(o);
-  if (!mats.has(key)) mats.set(key, new THREE.MeshStandardNodeMaterial({ color, roughness: 0.55, metalness: 0, ...o }));
+  if (!mats.has(key)) {
+    const m = new THREE.MeshStandardNodeMaterial({ color, roughness: 0.5, metalness: 0, ...o });
+    m.emissiveNode = materialEmissive.add(materialColor.add(0.06).mul(rim));   // soft plastic edge light
+    mats.set(key, m);
+  }
   return mats.get(key);
 }
 
@@ -201,8 +207,18 @@ const build = {
     add(g, 'ball', 0xffd23f, [0, 0.36, 0.02], 0.18);
   },
   cape(g) {
-    add(g, 'cone', 0xd81e3f, [0, 0.42, 0], [0.86, 0.86, 0.2]);
-    add(g, 'ring', 0xffd23f, [0, 0.8, 0.02], [0.32, 0.32, 0.3]);
+    const cloth = geo('cloth', () => {
+      const c = new THREE.CylinderGeometry(0.2, 0.62, 0.86, 40, 10, true, Math.PI * 0.42, Math.PI * 1.16), p = c.attributes.position;
+      for (let i = 0; i < p.count; i++) {   // folds get deeper towards the hem
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.43 - y, w = 1 + Math.sin(Math.atan2(x, z) * 9) * 0.13 * k;
+        p.setXYZ(i, x * w, y, z * w * 0.62 - k * 0.12);
+      }
+      c.computeVertexNormals();
+      return c;
+    });
+    add(g, cloth, 0xd81e3f, [0, 0.43, 0], 1, [0, 0, 0], { side: THREE.DoubleSide, roughness: 0.75 });
+    add(g, 'cap', 0xffd23f, [0, 0.86, -0.04], [0.1, 0.17, 0.1], [0, 0, Math.PI / 2]);
+    add(g, 'ball', 0xffd23f, [0, 0.86, 0.02], 0.15);
   },
   crown(g) {
     const o = { metalness: 0.55, roughness: 0.25 };
@@ -225,9 +241,14 @@ const build = {
     }
   },
   shades(g) {
-    const o = { roughness: 0.12, metalness: 0.3 };
-    for (const s of [-1, 1]) add(g, 'box', 0x15121c, [0.155 * s, 0.13, 0], [0.26, 0.18, 0.05], [0, 0, 0], o);
-    add(g, 'box', 0xff3d7f, [0, 0.215, 0.005], [0.62, 0.05, 0.06], [0, 0, 0], o);
+    const o = { roughness: 0.1, metalness: 0.2 };
+    for (const s of [-1, 1]) {
+      add(g, 'ball', 0xff3d7f, [0.17 * s, 0.13, -0.012], [0.35, 0.29, 0.07]);
+      add(g, 'ball', 0x15121c, [0.17 * s, 0.13, 0.008], [0.28, 0.22, 0.07], [0, 0, 0], o);
+      add(g, 'cap', 0xffffff, [0.17 * s - 0.05, 0.16, 0.042], [0.022, 0.03, 0.012], [0, 0, -0.7]);
+      add(g, 'box', 0xff3d7f, [0.33 * s, 0.16, -0.09], [0.035, 0.045, 0.2]);
+    }
+    add(g, 'cap', 0xff3d7f, [0, 0.17, 0], [0.05, 0.05, 0.05], [0, 0, Math.PI / 2]);
   },
   socks(g) {
     for (const s of [-1, 1]) {

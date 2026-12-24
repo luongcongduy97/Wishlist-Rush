@@ -1,6 +1,6 @@
 {
   "name": "wishlist-rush",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Wishlist Rush: a silly toy-assembly game for the 2026 Christmas Jam",
   "type": "module",

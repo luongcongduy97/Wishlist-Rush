@@ -8,10 +8,12 @@
 </head>
 <body>
 <div id="stage"></div>
+<div id="vignette"></div>
 
 <div class="hud">
   <div id="cookies" role="img"></div>
   <div class="hud-r"><b id="score">0</b><span id="count"></span></div>
+  <button id="pause-btn" aria-label="Pause"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg></button>
 </div>
 
 <div id="letter-zone">
@@ -29,15 +31,32 @@
 <div id="say" class="say" role="status"><b id="say-who"></b><span id="say-text"></span></div>
 <div id="hint" class="hint" role="status"></div>
 <div id="guide" hidden><svg width="56" height="60" viewBox="0 0 56 60"><path d="M28 56 6 28h13V4h18v24h13z" fill="#ffd23f" stroke="#4a2430" stroke-width="5" stroke-linejoin="round"/></svg></div>
+<div id="pop"><b id="pop-a"></b><span id="pop-b"></span></div>
 <div id="banner" class="banner"><b id="ban-t"></b><span id="ban-s"></span></div>
 
 <section id="boot" class="screen"><p>Warming up the workshop</p><div class="loadbar"><i id="load"></i></div></section>
 
 <section id="title" class="screen" hidden>
-  <h1>Wishlist<br>Rush</h1>
+  <h1 id="logo" aria-label="Wishlist Rush"></h1>
   <p>Read the letter. Grab the parts. Wrap it. Send it.</p>
   <button id="play" class="big">Play</button>
-  <button id="about-open" class="link">Credits and AI Disclosure</button>
+  <div class="menu">
+    <button data-open="sound">Sound</button>
+    <button data-open="credits">Credits</button>
+    <button data-open="ai">AI Disclosure</button>
+  </div>
+  <p id="best"></p>
+</section>
+
+<section id="pause" class="screen" hidden>
+  <h2>Paused</h2>
+  <p>The kids can wait. They will not be happy about it.</p>
+  <div class="vols">
+    <label>Music <input type="range" min="0" max="100" data-vol="music"></label>
+    <label>Sounds <input type="range" min="0" max="100" data-vol="sfx"></label>
+  </div>
+  <button id="resume" class="big">Resume</button>
+  <div class="menu"><button id="restart">Restart</button><button id="quit">Main menu</button></div>
 </section>
 
 <section id="over" class="screen" hidden>
@@ -46,21 +65,44 @@
   <p id="over-line" class="quote"></p>
   <div id="over-stats" class="stats"></div>
   <button id="again" class="big">Try again</button>
+  <div class="menu"><button id="over-menu">Main menu</button></div>
 </section>
 
 <section id="end" class="screen" hidden>
   <h2>Everyone got asked this year</h2>
   <p id="end-line"></p>
+  <div id="end-toys"></div>
+  <p id="end-rank" class="quote"></p>
   <div id="end-stats" class="stats"></div>
   <button id="replay" class="big">Play again</button>
+  <div class="menu"><button id="end-menu">Main menu</button></div>
 </section>
 
-<dialog id="about">
+<dialog id="sound" aria-label="Sound">
+  <h2>Sound</h2>
+  <div class="vols">
+    <label>Music <input type="range" min="0" max="100" data-vol="music"></label>
+    <label>Sounds <input type="range" min="0" max="100" data-vol="sfx"></label>
+  </div>
+  <button class="big" data-close>Done</button>
+</dialog>
+
+<dialog id="credits" aria-label="Credits">
   <h2>Credits</h2>
-  <p>A game by luongcongduy97 for the 2026 Christmas Jam. 3D rendering uses three.js (MIT License). No other third-party assets.</p>
+  <p>A game by luongcongduy97 for the 2026 Christmas Jam.</p>
+  <p><b>Music:</b> “Jingle Bells” (J. L. Pierpont, 1857) and “Silent Night” (F. X. Gruber, 1818). Both tunes are in the public domain. The game plays its own arrangements.</p>
+  <p><b>3D rendering:</b> three.js r188, MIT License.</p>
+  <p>All models, pictures, lettering and sounds are made by the game's own code. No other third-party assets.</p>
+  <button class="big" data-close>Close</button>
+</dialog>
+
+<dialog id="ai" aria-label="AI Disclosure">
   <h2>AI Disclosure</h2>
-  <p>This game was made with a generative AI assistant. The concept, theme and ending came from the author. The AI wrote the code, the in-game text and the code that draws the 3D models, following the author's direction.</p>
-  <button id="about-close" class="big">Close</button>
+  <p>This game was made with a generative AI assistant.</p>
+  <p><b>By the author:</b> the concept, the rules, the theme, the ending, the creative direction and an earlier 3D project whose techniques were reused.</p>
+  <p><b>By AI, following that direction:</b> the program code, the letters and jokes, the code that draws the 3D models and lettering, the sound effects and the music arrangements.</p>
+  <p>No AI runs inside the game, and no AI image, voice or music generators were used.</p>
+  <button class="big" data-close>Close</button>
 </dialog>
 
 <template id="cookie"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#d99a4e" stroke="#4a2430" stroke-width="3"/><g fill="#5a2f18"><circle cx="14" cy="14" r="3"/><circle cx="25" cy="12" r="2.6"/><circle cx="28" cy="22" r="3"/><circle cx="18" cy="24" r="3"/><circle cx="11" cy="23" r="2"/><circle cx="23" cy="30" r="2.4"/></g></svg></template>

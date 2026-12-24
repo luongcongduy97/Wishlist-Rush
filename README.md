@@ -6,6 +6,7 @@ A 3-4 minute browser game for the 2026 Christmas Jam. You are the elf: read the 
 npm install
 npm run build   # dist/web/index.html and dist/wishlist-rush.zip (upload this to itch.io)
 npm test        # build, then play it start to finish in Chromium (needs Playwright)
+node tools/shots.mjs   # itch.io cover and screenshots
 ```
 
 | File | What it holds |
@@ -14,5 +15,8 @@ npm test        # build, then play it start to finish in Chromium (needs Playwri
 | `src/parts.js` | Toy parts and how they fit together |
 | `src/scene.js` | Workshop, belt, elf, Santa, camera |
 | `src/main.js` | Rules, screens, input |
+| `src/audio.js` | Synthesised sounds, voices and music |
+| `src/logo.js` | Title lettering |
+| `ITCH_PAGE.md`, `itch/` | Text and pictures for the itch.io page |
 
 See [CREDITS.md](CREDITS.md) for licenses and the AI disclosure.

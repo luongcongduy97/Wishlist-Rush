@@ -23,16 +23,16 @@ export const WISHES = [
     text: 'An animal that went extinct, on something that leaves the planet. Just in case it happens again.', yes: 'Take THAT, asteroid.' },
   { act: 2, name: 'Max', age: 7, clue: 'riddle', parts: ['toaster', 'wings', 'crown'], speed: 1.75, time: 21,
     text: 'The thing that makes breakfast. It should flap over to my bed. Also, it is the king.', yes: 'His Crispness has landed.' },
-  { act: 2, name: 'Biscuit', age: 3, who: 'a dog', clue: 'riddle', parts: ['duck', 'spring', 'shades'], speed: 1.85, time: 21,
+  { act: 2, name: 'Biscuit', age: 3, who: 'a dog', voice: 'dog', clue: 'riddle', parts: ['duck', 'spring', 'shades'], speed: 1.85, time: 21,
     text: 'Woof (quack). Woof woof (boing). Woof (way too cool for eye contact).', yes: 'Woof. (10/10, would chase again.)' },
-  { act: 2, name: 'Gary', age: 11, who: 'a cat', clue: 'riddle', parts: ['cactus', 'tentacles', 'tophat'], speed: 1.95, time: 20,
+  { act: 2, name: 'Gary', age: 11, who: 'a cat', voice: 'cat', clue: 'riddle', parts: ['cactus', 'tentacles', 'tophat'], speed: 1.95, time: 20,
     text: 'The pointy plant. With eight arms, to pet me properly. And a tall hat, so I can knock it off.', yes: 'Knocked it off. Perfect gift.' },
 ];
 
 export const ACTS = [
-  { title: '8 PM', sub: 'The easy letters' },
-  { title: '10 PM', sub: 'No more pictures. Read closely!' },
-  { title: '11:45 PM', sub: 'Nobody proofread these' },
+  { title: '8 PM', sub: 'The easy letters', bpm: 112, key: 0 },
+  { title: '10 PM', sub: 'No more pictures. Read closely!', bpm: 132, key: 2 },
+  { title: '11:45 PM', sub: 'Nobody proofread these', bpm: 156, key: 4 },
 ];
 
 // What the kid says when this part turns up instead of the one they asked for.
@@ -80,3 +80,6 @@ export const SANTA = {
     hug: 'It lasted eleven minutes. The reindeer joined in.',
   },
 };
+
+// Shown on the last screen, by cookies left.
+export const RANKS = ['', 'Elf on Thin Ice', 'Trainee Elf', 'Perfectly Fine Elf', 'Head Elf', 'Elf of the Century'];

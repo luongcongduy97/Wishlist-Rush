@@ -2,7 +2,9 @@
 import * as THREE from 'three/webgpu';
 import * as S from './scene.js';
 import { PARTS, TOY_PARTS, layout } from './parts.js';
-import { WISHES, ACTS, WRONG, LATE, SANTA } from './wishes.js';
+import { WISHES, ACTS, WRONG, LATE, SANTA, RANKS } from './wishes.js';
+import * as A from './audio.js';
+import { logo } from './logo.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -34,9 +36,10 @@ function runJobs() {
 }
 
 /* ---------- state ---------- */
-const G = { state: 'boot', wish: -1, cookies: MAX_COOKIES, score: 0, streak: 0, granted: 0, wrong: 0, worst: null, got: [], time: 0, left: 0, taps: 0, gift: null, lock: 0, seen: false };
+const G = { state: 'boot', wish: -1, done: [], cookies: MAX_COOKIES, score: 0, streak: 0, granted: 0, wrong: 0, worst: null, got: [], time: 0, left: 0, taps: 0, gift: null, lock: 0, seen: false };
+const flying = new Set();   // wrong parts in mid-air
 const belt = { items: [], speed: 0.6, target: 0.6, since: 0, next: 0, on: true, queue: null };
-let pics = {}, toyParts = [], wish = null;
+let pics = {}, urls = {}, toyParts = [], wish = null;
 
 /* ---------- belt ---------- */
 const onBelt = (id) => belt.items.some((i) => i.id === id && !i.gone);
@@ -80,7 +83,7 @@ function spawn(id, x) {
   it.root.position.x = x;
   belt.items.push(it);
 }
-function clearBelt() { belt.items.forEach((i) => S.drop(i.root)); belt.items = []; }
+function clearBelt() { [...belt.items.map((i) => i.root), ...flying].forEach(S.drop); belt.items = []; flying.clear(); }
 
 /* ---------- letter ---------- */
 function rich(node, text) {   // *bold* and ~struck~, built from text nodes only
@@ -116,7 +119,7 @@ function showLetter(w) {
   $('ask').hidden = true;
   $('timer').hidden = !w.time;
 }
-const img = (p) => { const i = new Image(); i.src = pics[p]; i.alt = ''; i.draggable = false; return i; };
+const img = (p) => { const i = new Image(); i.src = urls[p]; i.alt = ''; i.draggable = false; return i; };
 function tick(p) {
   const li = [...$('l-list').children].find((n) => n.dataset.part === p);
   if (!li) return;
@@ -137,6 +140,14 @@ function say(who, text, bad, sec = 2.3) {
   b.className = 'say on' + (bad ? ' bad' : '');
   if (sayJob) sayJob.dead = true;
   sayJob = after(sec, () => { b.className = 'say'; });
+}
+function pop(big, small) {
+  const n = $('pop');
+  $('pop-a').textContent = big;
+  $('pop-b').textContent = small;
+  n.className = '';
+  void n.offsetWidth;
+  n.className = 'on';
 }
 function hint(text) { const h = $('hint'); h.textContent = text || ''; h.classList.toggle('on', !!text); }
 function banner(title, sub) {
@@ -159,24 +170,70 @@ function screen(id) {
   document.body.classList.toggle('playing', !id);
 }
 
-/* ---------- flow ---------- */
-function start(from = 0) {
+/* ---------- menu, pause, sound settings ---------- */
+function reset() {
   jobs = [];
   sayJob = null;
-  Object.assign(G, { state: 'intro', wish: from - 1, cookies: MAX_COOKIES, score: 0, streak: 0, granted: 0, wrong: 0, worst: null, gift: null, lock: 0 });
+  wish = null;
   clearToy();
   clearBelt();
   S.actors.box.root.visible = false;
   S.actors.santa.root.visible = false;
   S.actors.santa.mood = 'idle';
+  S.clearPhotos();
   belt.on = true;
   belt.queue = null;
   S.setMood(0);
-  placeElf();
+  setPaused(false);
   $('say').className = 'say';
   $('letter').className = 'letter';
+  $('banner').className = 'banner';
+  $('pop').className = '';
   hint('');
+}
+function toTitle() {
+  reset();
+  G.state = 'title';
+  G.wish = -1;
+  $('best').textContent = A.save.best ? `Best score: ${A.save.best.toLocaleString('en-US')}` : '';
+  belt.target = 0.7;
+  screen('title');
+  fit();
+  A.setMusic('jingle', { bpm: 100 });
+  demo((Math.random() * WISHES.length) | 0);
+}
+function demo(i) {   // the title screen shows off finished toys
+  clearToy();
+  const g = S.toy(WISHES[i].parts), t = S.actors.toy;
+  t.add(g);
+  S.burst(0, 1.6, 0.4, 10, [0xffffff, 0xffe08a], 2, 0.13);
+  tween(0.5, (e) => t.scale.setScalar(Math.max(0.01, e)), ease.back);
+  tween(3, (_, k) => { t.rotation.y = -0.5 + k * 1.2; }, ease.lin);
+  if (Math.random() < 0.5) S.mood('yay');
+  after(3, () => tween(0.2, (e) => t.scale.setScalar(Math.max(0.01, 1 - e)), ease.in, () => demo((i + 5) % WISHES.length)));
+}
+const canPause = () => document.body.classList.contains('playing') && !paused;
+function setPaused(on) {
+  paused = on;
+  $('pause').hidden = !on;
+  A.setDuck(on ? 0.35 : 1);
+}
+function sliders() {
+  for (const n of document.querySelectorAll('[data-vol]')) {
+    const k = n.dataset.vol, sync = () => { n.value = Math.round(A.save[k] * 100); n.style.setProperty('--v', n.value + '%'); };
+    sync();
+    n.addEventListener('input', () => { A.unlock(); A.save[k] = n.value / 100; A.levels(); document.querySelectorAll(`[data-vol="${k}"]`).forEach((m) => { m.value = n.value; m.style.setProperty('--v', n.value + '%'); }); });
+    n.addEventListener('change', () => { A.store(); if (k === 'sfx') A.play('grab', 1); });
+  }
+}
+
+/* ---------- flow ---------- */
+function start(from = 0) {
+  reset();
+  Object.assign(G, { state: 'intro', wish: from - 1, cookies: MAX_COOKIES, score: 0, streak: 0, granted: 0, wrong: 0, worst: null, gift: null, lock: 0, done: [] });
   screen(null);
+  placeElf();
+  fit();
   hud();
   nextWish();
 }
@@ -190,14 +247,18 @@ function nextWish() {
   G.state = 'intro';
   let wait = 0;
   if (newAct) {
-    banner(ACTS[w.act].title, ACTS[w.act].sub);
-    if (G.wish && G.cookies < MAX_COOKIES) { G.cookies++; after(0.5, () => say('Mrs. Claus', 'Fresh cookie. Do not waste it.', false)); }
+    const act = ACTS[w.act];
+    banner(act.title, act.sub);
+    A.play('act');
+    A.setMusic('jingle', { bpm: act.bpm, key: act.key, level: w.act });
+    if (G.wish && G.cookies < MAX_COOKIES) { G.cookies++; after(0.5, () => { say('Mrs. Claus', 'Fresh cookie. Do not waste it.', false); A.play('cookie'); A.speak('old', 'Fresh cookie. Do not waste it.'); }); }
     wait = 1.5;
   }
   hud();
   belt.target = w.speed;
   after(wait, () => {
     showLetter(w);
+    A.play('letter');
     belt.since = 2;
     after(0.35, () => {
       G.state = 'pick';
@@ -213,6 +274,7 @@ function choose(it) {
   if (G.got.includes(it.id)) return;
   if (wish.parts.includes(it.id)) {
     G.got.push(it.id);
+    A.play('grab', G.got.length - 1);
     grab(it);
     tick(it.id);
     if (G.got.length === wish.parts.length) { G.state = 'built'; hint(''); after(0.5, built); }
@@ -240,7 +302,7 @@ function arrange() {
       if (far) p.obj.position.y += Math.sin(k * Math.PI) * 0.7;
       p.obj.rotation.y = r0 * (1 - e) + (far ? e * Math.PI * 2 : 0);
       p.obj.scale.setScalar(s0 + (1 - s0) * e);
-    }, far ? ease.io : ease.out, () => { p.obj.rotation.y = 0; if (far) { squash(); S.burst(to.x, S.BENCH_Y + to.y + 0.3, 0.3, 6, [0xffffff, 0xffe08a], 1.6, 0.1); } });
+    }, far ? ease.io : ease.out, () => { p.obj.rotation.y = 0; if (far) { squash(); A.play('land'); S.burst(to.x, S.BENCH_Y + to.y + 0.3, 0.3, 6, [0xffffff, 0xffe08a], 1.6, 0.1); } });
     p.job = jobs[jobs.length - 1];
   }
 }
@@ -259,11 +321,12 @@ function clearToy() {
 function fling(it) {
   const i = belt.items.indexOf(it);
   if (i >= 0) belt.items.splice(i, 1);
+  flying.add(it.root);
   const p = it.root.position.clone(), dir = Math.random() < 0.5 ? -1 : 1;
   tween(0.95, (_, k) => {
     it.root.position.set(p.x + dir * k * 2.2, p.y + 5.2 * k - 7.5 * k * k, p.z + k * 2.2);
     it.root.rotation.set(k * 5, 0, -dir * k * 9);
-  }, ease.lin, () => S.drop(it.root));
+  }, ease.lin, () => { S.drop(it.root); flying.delete(it.root); });
 }
 function loseCookie() {
   G.cookies--;
@@ -273,7 +336,9 @@ function loseCookie() {
   void $('cookies').offsetWidth;
   $('cookies').classList.add('hit');
   S.mood('oops');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) S.shake(1);
 }
+const voice = (w, line, wait = 0) => after(wait, () => A.speak(w.voice || (w.age > 60 ? 'old' : 'kid'), line, w.age));
 function mistake(id) {
   G.lock = now + 0.45;
   G.wrong++;
@@ -284,6 +349,8 @@ function mistake(id) {
   void $('letter').offsetWidth;
   $('letter').classList.add('shake');
   say(wish.name, line, true);
+  A.play('wrong');
+  voice(wish, line, 0.35);
   if (G.cookies <= 0) lose();
 }
 function late() {
@@ -293,6 +360,8 @@ function late() {
   loseCookie();
   stamp('Too late', 'bad');
   say(wish.name, line, true);
+  A.play('late');
+  voice(wish, line, 0.9);
   hint('');
   if (G.cookies <= 0) return lose();
   after(1.6, () => { clearToy(); S.actors.box.root.visible = false; $('letter').className = 'letter out'; after(0.3, nextWish); });
@@ -301,16 +370,23 @@ function lose() {
   G.state = 'over';
   hint('');
   belt.target = 0;
+  A.setMusic(null);
+  after(0.9, () => A.play('lose'));
   after(1.7, () => {
+    saveBest();
     const o = G.worst;
     $('over-line').textContent = o ? `${o.name} ${o.part ? 'got ' + o.part : 'waited all night'}: “${o.line}”` : '';
     stats($('over-stats'));
     screen('over');
   });
 }
+function saveBest() {
+  G.record = G.score > A.save.best;
+  if (G.record) { A.save.best = G.score; A.store(); }
+}
 function stats(box) {
   box.textContent = '';
-  for (const [k, v] of [['Letters granted', `${G.granted} of ${WISHES.length}`], ['Wrong parts', G.wrong], ['Score', G.score.toLocaleString('en-US')]]) {
+  for (const [k, v] of [['Letters granted', `${G.granted} of ${WISHES.length}`], ['Wrong parts', G.wrong], [G.record ? 'New best score!' : 'Score', G.score.toLocaleString('en-US')]]) {
     const d = el('div');
     d.append(el('b', '', v), el('span', '', k));
     box.append(d);
@@ -328,6 +404,7 @@ function built() {
     const b = S.actors.box.root;
     tween(0.22, (e) => { t.scale.setScalar(1 - 0.95 * e); }, ease.in, () => { t.visible = false; });
     tween(0.35, (e) => { b.scale.setScalar(Math.max(0.01, e)); }, ease.back);
+    A.play('poof');
     S.burst(0, 1.5, 0.4, 14, [0xffffff, 0xf3e3c8], 2.2, 0.22, 2);
     G.taps = 0;
     G.state = G.state === 'santa-built' ? 'santa-wrap' : 'wrap';
@@ -341,6 +418,7 @@ function tapStage() {
     G.taps++;
     G.lock = now + 0.08;
     S.box.step(G.taps);
+    A.play('wrap', G.taps);
     const b = S.actors.box.root;
     tween(0.28, (_, k) => { const s = Math.sin(k * Math.PI * 2.5) * (1 - k) * 0.2; b.scale.set(1 + s, 1 - s, 1 + s); }, ease.lin, () => b.scale.setScalar(1));
     S.burst(0, 1.6, 0.7, 5, [0xffe08a, 0xffffff], 1.8, 0.09);
@@ -354,6 +432,7 @@ function tapStage() {
 function send() {
   G.state = 'sent';
   hint('');
+  A.play('send');
   const b = S.actors.box.root, w = wish;
   tween(0.14, (e) => { b.scale.set(1 + 0.2 * e, 1 - 0.3 * e, 1 + 0.2 * e); }, ease.out, () => {
     S.burst(0, 1.2, 0.3, 14, [0xffffff, 0xe5383b, 0x3fa95a, 0xffd23f], 3, 0.13);
@@ -362,11 +441,19 @@ function send() {
   G.granted++;
   G.streak++;
   const fast = w.time ? G.left / w.time : 0.5;
-  G.score += 100 + Math.round(fast * 100) + Math.min(G.streak - 1, 5) * 20;
+  const gain = 100 + Math.round(fast * 100) + Math.min(G.streak - 1, 5) * 20, i = G.wish;
+  G.score += gain;
+  G.done.push(i);
+  pop(`+${gain}`, G.streak > 2 ? `${G.streak} in a row!` : fast > 0.72 && w.time ? 'Speedy!' : '');
+  after(0.55, () => {
+    const m = S.addPhoto(i, pics['toy' + i], w.name), s0 = m.scale.x, z = m.position.z;
+    tween(0.3, (e) => { m.scale.setScalar(s0 * (2.2 - 1.2 * e)); m.position.z = z + 0.6 * (1 - e); }, ease.in, () => A.play('land'));
+  });
   stamp('Granted', 'good');
   S.mood('yay');
   clearToy();
   say(w.name, w.yes, false, 2);
+  voice(w, w.yes, 0.5);
   hud();
   after(1.35, () => { $('letter').className = 'letter out'; });
   after(1.65, nextWish);
@@ -379,10 +466,14 @@ function santaLetter() {
   belt.on = false;
   belt.target = 1.5;
   tween(1.6, (e) => S.setMood(e), ease.io);
+  A.setMusic(null);
+  A.play('act');
   banner('Midnight', 'All done! ...Wait. One more letter.');
   after(2.6, () => {
     belt.target = 0;
     clearBelt();
+    A.play('letter');
+    A.setMusic('silent', { bpm: 76 });
     showLetter({ santa: true, text: SANTA.text, time: 0 });
     after(1.8, () => { G.state = 'santa-ask'; const a = $('ask'); a.textContent = `“${SANTA.ask}”`; a.hidden = false; });
   });
@@ -392,15 +483,17 @@ function askSanta() {
   G.state = 'santa-asked';
   $('ask').hidden = true;
   $('l-list').firstChild.classList.add('ok');
+  A.play('cookie');
+  after(0.2, () => A.play('step'));
   const s = S.actors.santa.root, x0 = S.view.right + 1.5;
   s.visible = true;
   tween(1.5, (e, k) => { s.position.x = x0 + (santaX() - x0) * e; s.rotation.z = Math.sin(k * 22) * 0.05 * (1 - k); }, ease.out);
   const elf = S.actors.elf.root, e0 = elf.position.x;
   tween(1.1, (e) => { elf.position.x = e0 + (-santaX() - e0) * e; }, ease.io);
-  after(1.7, () => say('Santa', SANTA.asked[0], false, 1.6));
-  after(3.5, () => say('Santa', SANTA.asked[1], false, 2.4));
+  after(1.7, () => santaSays(SANTA.asked[0], 1.6));
+  after(3.5, () => santaSays(SANTA.asked[1], 2.4));
   after(6.1, () => {
-    say('Santa', SANTA.after, false, 4);
+    santaSays(SANTA.after, 4);
     belt.queue = SANTA.gifts;
     belt.next = 0;
     belt.on = true;
@@ -409,6 +502,7 @@ function askSanta() {
     hint('Pick a present for Santa');
   });
 }
+const santaSays = (text, sec) => { say('Santa', text, false, sec); A.speak('santa', text); };
 const santaX = () => (S.view.portrait ? 1.35 : 1.75);
 function chooseGift(it) {
   G.gift = it.id;
@@ -417,6 +511,7 @@ function chooseGift(it) {
   hint('');
   belt.on = false;
   belt.target = 1.5;
+  A.play('grab', 3);
   grab(it);
   after(0.6, built);
 }
@@ -437,13 +532,24 @@ function giveSanta() {
     G.score += 500;
     hud();
     stamp('Granted', 'good');
-    say('Santa', SANTA.yes[G.gift], false, 4.2);
+    santaSays(SANTA.yes[G.gift], 4.2);
+    A.play('gift');
   });
   after(5.8, () => {
     G.state = 'end';
+    saveBest();
     $('end-line').textContent = SANTA.end[G.gift];
     stats($('end-stats'));
     $('end-stats').firstChild.firstChild.textContent = `${G.granted} of ${WISHES.length + 1}`;
+    $('end-rank').textContent = `Your new job title: ${RANKS[G.cookies]}`;
+    const row = $('end-toys');
+    row.textContent = '';
+    [...WISHES.map((w, i) => ['toy' + i, w.name, G.done.includes(i)]), [G.gift, 'Santa', true]].forEach(([k, name, ok], n) => {
+      const f = el('figure', ok ? '' : 'missed');
+      f.style.animationDelay = `${0.2 + n * 0.09}s`;
+      f.append(img(k), el('figcaption', '', name));
+      row.append(f);
+    });
     screen('end');
   });
 }
@@ -459,7 +565,7 @@ function hit(x, y) {
   return best;
 }
 function down(e) {
-  if (paused || !document.body.classList.contains('playing') || e.button > 0) return;
+  if (paused || !document.body.classList.contains('playing') || e.button > 0 || e.target?.closest?.('button, .screen')) return;
   if (G.state === 'pick' || G.state === 'santa-pick') { const it = hit(e.clientX, e.clientY); if (it) choose(it); } else tapStage();
 }
 
@@ -482,6 +588,7 @@ function step(dt) {
     if (G.state !== 'built') G.left -= dt;
     $('time').style.transform = `scaleX(${clamp(G.left / G.time, 0, 1)})`;
     $('timer').classList.toggle('low', G.left < 7);
+    if (G.left < 6 && G.left > 0 && Math.ceil(G.left * 2) !== Math.ceil((G.left + dt) * 2)) A.play('tick');
     if (G.left <= 0) late();
   }
   S.update(dt, now, belt.speed);
@@ -491,17 +598,21 @@ function frame(ms) {
   last = ms;
   if (!paused) for (let i = window.__wr?.speed ?? 1; i > 0; i--) step(clamp(raw, 0, 0.05));
   guide();
+  A.musicTick();
   S.render();
-  if (raw < 0.25 && !document.hidden && ++frames > 30) {   // drop resolution on slow machines, never below 1x
+  if (raw < 0.25 && !document.hidden && ++frames > 30) {   // drop resolution on slow machines, never below 0.75x
     slow = slow * 0.95 + raw * 0.05;
-    if (slow > 0.026 && S.view.pr > 1) { S.setPixelRatio(Math.max(1, S.view.pr - 0.25)); slow = 0.016; frames = 0; fit(); }
+    if (slow > 0.026 && S.view.pr > 0.75) { S.setPixelRatio(Math.max(0.75, S.view.pr - 0.25)); slow = 0.016; frames = 0; fit(); }
   }
 }
 function fit() {
   const W = innerWidth, H = innerHeight, portrait = H > W;
   document.body.classList.toggle('portrait', portrait);
-  const L = $('letter-zone').getBoundingClientRect();
-  S.resize(W, H, portrait ? { x: 0, y: L.bottom, w: W, h: H - L.bottom } : { x: L.right, y: 0, w: W - L.right, h: H });
+  if (G.state === 'title') S.resize(W, H, portrait ? { x: 0, y: H * 0.5, w: W, h: H * 0.5 } : { x: W * 0.44, y: 0, w: W * 0.56, h: H });
+  else {
+    const L = $('letter-zone').getBoundingClientRect();
+    S.resize(W, H, portrait ? { x: 0, y: L.bottom, w: W, h: H - L.bottom } : { x: L.right, y: 0, w: W - L.right, h: H });
+  }
   if (!G.state.startsWith('santa')) placeElf();
 }
 
@@ -514,7 +625,9 @@ async function boot() {
   const r = await S.init($('stage'));
   bar(45);
   S.setPixelRatio(1);
-  pics = S.thumbnails(Object.keys(PARTS));
+  pics = S.thumbnails([...Object.keys(PARTS).map((id) => [id, [id]]), ...WISHES.map((w, i) => ['toy' + i, w.parts])]);
+  for (const k in pics) urls[k] = pics[k].toDataURL();
+  $('logo').innerHTML = logo('Wishlist', 'Rush');
   bar(75);
   S.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   fit();
@@ -523,16 +636,26 @@ async function boot() {
   addEventListener('resize', fit);
   addEventListener('pointerdown', down);
   addEventListener('contextmenu', (e) => e.preventDefault());
-  document.addEventListener('visibilitychange', () => { paused = document.hidden; });
-  $('play').onclick = () => start();
-  $('again').onclick = () => start();
-  $('replay').onclick = () => start();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (canPause()) setPaused(true); }
+    A.sleep(document.hidden);
+  });
+  addEventListener('pointerdown', A.unlock, true);
+  addEventListener('keydown', (e) => {
+    A.unlock();
+    if ((e.key === 'Escape' || e.key === 'p') && !document.querySelector('dialog[open]')) { if (paused) setPaused(false); else if (canPause()) setPaused(true); }
+  });
+  addEventListener('click', (e) => { if (e.target.closest('button')) A.play('click'); });
+  for (const id of ['play', 'again', 'replay', 'restart']) $(id).onclick = () => start();
+  for (const id of ['quit', 'over-menu', 'end-menu']) $(id).onclick = toTitle;
+  $('pause-btn').onclick = () => { if (canPause()) setPaused(true); };
+  $('resume').onclick = () => setPaused(false);
   $('ask').onclick = askSanta;
-  $('about-open').onclick = () => $('about').showModal();
-  $('about-close').onclick = () => $('about').close();
-  G.state = 'title';
-  screen('title');
-  if (/[?&]test\b/.test(location.search)) window.__wr = { G, belt, S, start, choose, tapStage, askSanta, needed, WISHES, speed: 1, step, down, now: () => now, screenOf: (i) => S.screenOf(i.root, 0.45), get wish() { return wish; } };
+  for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
+  for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+  sliders();
+  toTitle();
+  if (/[?&]test\b/.test(location.search)) window.__wr = { G, belt, S, start, choose, tapStage, askSanta, needed, WISHES, speed: 1, step, down, toTitle, audio: A, now: () => now, screenOf: (i) => S.screenOf(i.root, 0.45), get wish() { return wish; }, get paused() { return paused; } };
   r.setAnimationLoop(frame);
 }
 boot().catch((e) => {
