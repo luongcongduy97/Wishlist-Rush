@@ -1,8 +1,11 @@
-// Takes the itch.io cover and screenshots from the built game. Needs Playwright.
+// Takes the itch.io cover (630 x 500) and five screenshots (1920 x 1080) from the built game. Needs Playwright.
+//   node tools/shots.mjs [folder] [which: cover 1 2 3 4 5]
+// itch.io takes pictures of up to 3 MB: this says how big each one is, and stops with an error if one is over.
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
-mkdirSync('itch', { recursive: true });
+const [dir = 'itch', ...only] = process.argv.slice(2);
+mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 async function open(width, height, scale) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
@@ -30,20 +33,50 @@ async function cover() {
     for (let i = 0; i < 16; i++) S.update(1 / 60, w.now() + i / 60, 0);
   });
   await page.waitForTimeout(1200);
-  await page.screenshot({ path: 'itch/cover.png' });
+  await page.screenshot({ path: `${dir}/cover.png` });
   await page.close();
 }
-async function game(n, bot, wait) {
-  const page = await open(1280, 720, 1);
-  await page.evaluate((o) => { playBot(o); __wr.speed = 0; __wr.S.setBloom(true); }, bot);
-  await page.waitForTimeout(wait);
-  await page.screenshot({ path: `itch/screenshot-${n}.png` });
-  await page.close();
+// Plays up to a moment and holds it. The belt is random, so it plays again until the picture is a good one: `nice` gets
+// what is on the belt ({ part: x }) and the number of the wrapping paper.
+async function game(page, n, bot, nice) {
+  const tries = await page.evaluate(([o, nice]) => {
+    const w = __wr, ok = new Function('on', 'paper', 'return ' + nice);
+    let i = 0;
+    do {
+      playBot(o);
+      w.speed = 0;
+      if (w.now() % 3.7 < 0.25 || (w.now() + 1.3) % 4.3 < 0.25) continue;   // the elf or Santa is blinking
+      if (ok(Object.fromEntries(w.belt.items.map((x) => [x.id, x.x])), w.S.actors.box.paper)) break;
+    } while (++i < 60);
+    w.S.setBloom(true);
+    return i;
+  }, [bot, nice]);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${dir}/screenshot-${n}.png` });
+  if (tries >= 60) console.log(`screenshot-${n}: never quite right, took the last one`);
 }
-await Promise.all([
-  cover(),
-  game(1, { stop: 'built', stopWish: 6, hold: 0.62 }, 2600),
-  game(2, { stop: 'pick', stopWish: 9, hold: 3.4, read: 9 }, 2600),
-]);
-await Promise.all([game(3, { stop: 'santa-given', hold: 2.4, gift: 'cocoa' }, 2600), game(4, { stop: 'santa-pick', hold: 6.5, gift: 'hug' }, 2600)]);   // (the end screen would give the story away)
+const clear = "!Object.values(on).some((x) => Math.abs(x) < 0.95)";   // nothing on the belt in front of the bench
+const tiny = "['moustache', 'shades', 'cape'].some((p) => Math.abs(on[p]) < 3.2)";
+// what each picture shows (the end screen would give the story away)
+const games = {
+  1: [{ stop: 'built', stopWish: 3, hold: 1.14 }, `${clear} && !${tiny}`],                                                              // Kevin is finished
+  2: [{ stop: 'pick', stopWish: 9, hold: 3.4, read: 9 }, `on.toaster > -1.4 && on.toaster < 2.6 && !${tiny}`],                          // a riddle, and the belt
+  3: [{ stop: 'send', stopWish: 7, hold: 0.3 }, `${clear.replace(0.95, 0.6)} && !${tiny} && paper < 3`],                                                 // wrapped, with a bow
+  4: [{ stop: 'santa-pick', hold: 6.5, gift: 'hug' }, 'true'],                                                                          // a present for Santa
+  5: [{ stop: 'santa-given', hold: 2.4, gift: 'cocoa' }, 'true'],                                                                       // and he likes it
+};
+const wanted = ['cover', ...Object.keys(games)].filter((k) => !only.length || only.includes(k)), todo = [...wanted];
+await Promise.all([0, 1, 2].map(async () => {
+  let page;
+  while (todo.length) {
+    const k = todo.shift();
+    if (k === 'cover') { await cover(); continue; }
+    if (!page) {
+      page = await open(1280, 720, 1.5);
+      await page.addStyleTag({ content: '#fx2d { display: none }' });   // stars left over from the fast play-through
+    }
+    await game(page, k, ...games[k]);
+  }
+}));
 await browser.close();
+for (const f of wanted.map((k) => `${dir}/${k === 'cover' ? k : 'screenshot-' + k}.png`)) { const mb = statSync(f).size / 1e6; console.log(f, mb.toFixed(2), 'MB'); if (mb >= 3) process.exitCode = 1; }

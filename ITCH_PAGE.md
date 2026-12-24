@@ -69,5 +69,5 @@ A game by luongcongduy97 for the 2026 Christmas Jam. 3D rendering uses three.js 
 | Genre | Action |
 | Tags | christmas, funny, 3d, casual, short, singleplayer, touch-friendly |
 | Generative AI | Yes. Tick code, sound, text and graphics (the graphics and sound were made by AI-written code) |
-| Cover image | `itch/cover.png` (630 x 500) |
-| Screenshots | `itch/screenshot-1.png` to `itch/screenshot-4.png` |
+| Cover image | `itch/cover.png` (630 x 500, 0.5 MB) |
+| Screenshots | `itch/screenshot-1.png` to `itch/screenshot-5.png`, in this order (1920 x 1080, each under 3 MB) |
