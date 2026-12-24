@@ -1,0 +1,101 @@
+// End-to-end check of the built page (dist/web/index.html) in Chromium. Needs Playwright.
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const page0 = new URL('../dist/web/index.html', import.meta.url).href, bot = fileURLToPath(new URL('./bot.js', import.meta.url));
+const shots = process.env.SHOTS;
+let failed = 0;
+const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+async function open(name, opts, query = '?test') {
+  const ctx = await browser.newContext(opts), page = await ctx.newPage(), bad = [];
+  page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !/GL Driver Message/.test(m.text()))) bad.push(m.text()); });
+  page.on('pageerror', (e) => bad.push(String(e.stack)));
+  page.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) bad.push('network request: ' + r.url()); });
+  await page.goto(page0 + query);
+  await page.waitForSelector('#title:not([hidden])', { timeout: 40000 });
+  await page.addScriptTag({ path: bot });
+  const shot = async (n, wait = 0) => { if (shots) { await page.waitForTimeout(wait); await page.screenshot({ path: `${shots}/${name}-${n}.png` }); } };
+  return { ctx, page, shot, done: async () => { check(`${name}: clean console, no network`, !bad.length, bad.slice(0, 3).join(' | ')); await ctx.close(); } };
+}
+const run = (page, o) => page.evaluate((x) => window.playBot(x), o);
+
+// Real pointer input at normal speed, first letter only.
+async function realInput(name, opts) {
+  const { page, shot, done } = await open(name, opts);
+  const press = (x, y) => (opts.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  console.log(`     ${name} backend: ${await page.evaluate(() => (__wr.S.view.isWebGPU ? 'WebGPU' : 'WebGL2'))}`);
+  const drawn = await page.evaluate(() => {   // how much of the 3D picture is not empty
+    __wr.S.render();
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = 64; c.height = 36;
+    x.drawImage(document.querySelector('#stage canvas'), 0, 0, 64, 36);
+    const d = x.getImageData(0, 0, 64, 36).data, seen = new Set();
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+    return seen.size;
+  });
+  check(`${name}: 3D scene is drawn`, drawn > 20, `${drawn} colours`);
+  await (opts.hasTouch ? page.tap('#play') : page.click('#play'));
+  const end = Date.now() + 40000;
+  while (Date.now() < end) {
+    const s = await page.evaluate(() => {
+      const w = __wr, it = w.G.state === 'pick' && w.belt.items.find((i) => w.needed().includes(i.id) && i.x > w.S.view.left + 1.2 && i.x < w.S.view.right - 1);
+      return { state: w.G.state, granted: w.G.granted, at: it ? w.screenOf(it) : null };
+    });
+    if (s.granted) break;
+    if (s.at) await press(s.at.x, s.at.y);
+    else if (s.state === 'wrap' || s.state === 'send') await press(opts.viewport.width * 0.7, opts.viewport.height * 0.6);
+    await page.waitForTimeout(120);
+  }
+  const g = await page.evaluate(() => ({ granted: __wr.G.granted, wrong: __wr.G.wrong }));
+  check(`${name}: first letter by hand`, g.granted === 1 && g.wrong === 0, JSON.stringify(g));
+  await shot('first');
+  await done();
+}
+
+async function endings(name, opts, gifts) {
+  const { page, shot, done } = await open(name, opts);
+  for (const gift of gifts) {
+    const r = await run(page, { gift, from: gift === gifts[0] ? 0 : 11 });
+    check(`${name}: win with ${gift}`, r.state === 'end' && (gift !== gifts[0] || r.granted === 13), JSON.stringify(r));
+    check(`${name}: end screen shown`, await page.isVisible('#end'));
+    await shot('end-' + gift, 2000);
+  }
+  await page.click('#replay');
+  check(`${name}: play again resets`, await page.evaluate(() => __wr.G.cookies === 5 && __wr.G.score === 0 && __wr.G.wish === 0 && document.getElementById('end').hidden));
+  await done();
+}
+async function losing(name, opts) {
+  const { page, shot, done } = await open(name, opts);
+  const after = () => page.evaluate(() => { __wr.speed = 0; for (let i = 0; i < 120; i++) __wr.step(1 / 60); __wr.speed = 1; });
+  let r = await run(page, { slip: 1 });
+  await after();
+  check(`${name}: five wrong parts lose`, r.state === 'over' && r.wrong === 5 && (await page.isVisible('#over')), await page.textContent('#over-line'));
+  await shot('over', 2000);
+  await page.click('#again');
+  check(`${name}: try again resets`, await page.evaluate(() => __wr.G.cookies === 5 && __wr.G.wrong === 0 && document.getElementById('over').hidden));
+  r = await run(page, { from: 1, read: 999 });
+  await after();
+  check(`${name}: running out of time loses`, r.state === 'over' && r.wrong === 0, `${r.time}s, ${await page.textContent('#over-line')}`);
+  r = await run(page, { slip: 0.12 });
+  check(`${name}: a few mistakes are survivable`, ['end', 'over'].includes(r.state), JSON.stringify(r));
+  await page.reload();
+  await page.waitForSelector('#title:not([hidden])');
+  await page.click('#about-open');
+  check(`${name}: AI disclosure opens`, await page.isVisible('#about') && /generative AI/.test(await page.textContent('#about')));
+  await shot('about');
+  await page.click('#about-close');
+  await done();
+}
+const desktop = { viewport: { width: 1280, height: 720 } }, embed = { viewport: { width: 960, height: 540 } };
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, wide = { viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true };
+const jobs = [
+  () => realInput('mouse', embed), () => realInput('touch', phone), () => realInput('touch-wide', wide),
+  () => endings('desktop', desktop, ['socks', 'cocoa', 'pillow', 'hug']), () => endings('phone', phone, ['hug']), () => losing('lose', embed),
+];
+const guard = (j) => j().catch((e) => check('crashed', false, e.message.split('\n')[0]));
+await Promise.all([0, 1, 2].map(async () => { while (jobs.length) await guard(jobs.shift()); }));
+await browser.close();
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

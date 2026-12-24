@@ -1,0 +1,15 @@
+{
+  "name": "wishlist-rush",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Wishlist Rush: a silly toy-assembly game for the 2026 Christmas Jam",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tools/build.mjs && node tests/play.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}

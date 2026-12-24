@@ -1,0 +1,18 @@
+# Wishlist Rush
+
+A 3-4 minute browser game for the 2026 Christmas Jam. You are the elf: read the letter, grab the right parts off the belt, wrap the toy, send it.
+
+```bash
+npm install
+npm run build   # dist/web/index.html and dist/wishlist-rush.zip (upload this to itch.io)
+npm test        # build, then play it start to finish in Chromium (needs Playwright)
+```
+
+| File | What it holds |
+|---|---|
+| `src/wishes.js` | Letters, jokes, difficulty (belt speed, time, clues) |
+| `src/parts.js` | Toy parts and how they fit together |
+| `src/scene.js` | Workshop, belt, elf, Santa, camera |
+| `src/main.js` | Rules, screens, input |
+
+See [CREDITS.md](CREDITS.md) for licenses and the AI disclosure.
