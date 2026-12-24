@@ -230,6 +230,8 @@ export const box = {
   },
 };
 export const actors = room;
+/** Things that make a noise by moving. main.js listens; x is where in the room it was. */
+export const heard = { boot(x) {}, slipper(x) {}, hop(x) {}, parcel(x, force) {}, bounce(id, x, force) {}, gulp() {} };
 
 /* ---------- one-off moments ---------- */
 /** A burst of stars and paper in the given colours. */
@@ -287,6 +289,7 @@ export function launch() {
 }
 /** ...and the chute swallows it. */
 export function swallow() {
+  heard.gulp();
   gulp.kick(2.6);
   swingC.kick(rnd(-0.6, 0.6));
   fx.sparks(0, 3.5, 0.6, 26, FESTIVE, { power: 2.6, size: 0.22, up: -0.1, spread: 0.6 });
@@ -401,7 +404,7 @@ export function fling(it, done) {
   scene.add(body);
   body.attach(r.obj);
   const size = bounds.getSize(V(0, 0, 0));
-  r.fly = { body, half: Math.min(size.x, size.y, size.z) * 0.5, p: body.position.clone(), v: V(dir * rnd(1.4, 2.4), rnd(4.2, 5), rnd(0.8, 1.6)), r: new THREE.Euler(), w: V(rnd(3, 6), rnd(-3, 3), -dir * rnd(5, 9)), t: 0, done };
+  r.fly = { id: it.id, body, half: Math.min(size.x, size.y, size.z) * 0.5, p: body.position.clone(), v: V(dir * rnd(1.4, 2.4), rnd(4.2, 5), rnd(0.8, 1.6)), r: new THREE.Euler(), w: V(rnd(3, 6), rnd(-3, 3), -dir * rnd(5, 9)), t: 0, done };
 }
 const under = (b) => (Math.abs(b.p.z - BELT_Z) < 0.66 && b.p.y > BELT_Y - 0.2 ? BELT_Y : -1.2) + b.half;
 function updateBelt(dt, t, speed) {
@@ -419,6 +422,7 @@ function updateBelt(dt, t, speed) {
       root.rotation.z = Math.sin(k * Math.PI * 2) * 0.12 * (1 - k);
       root.position.x += speed * dt;
       root.scale.setScalar(Math.max(0.01, 1 - Math.max(0, f.t - 0.7) * 4));
+      if (hit > 0.9 && f.t < 1.4) heard.bounce(f.id, f.p.x, hit);
       if (hit > 1.4) fx.puff(f.p.x, f.p.y - f.half, f.p.z, 6, 0xd9c8e8, { size: 0.2, power: 1, life: 0.45 });
       if (f.t > 1.25) f.body.scale.setScalar(Math.max(0.01, 1 - (f.t - 1.25) * 3.5));
       if (f.t > 1.5) {
@@ -635,6 +639,7 @@ function updateElf(dt, t) {
   if (was > 0.05 && E.y <= 0.05) {   // landing
     E.sq.kick(-2.3);
     const p = e.root.position;
+    heard.hop(p.x);
     fx.puff(p.x, -0.05, p.z + 0.3, 7, 0xf3e3c8, { size: 0.17, power: 1, life: 0.45 });
   }
   e.root.position.y = -0.1 + E.y;
@@ -689,6 +694,7 @@ function updateSanta(dt, t) {
   const lean = Math.sin(C.phase) * 0.07 * walk, stride = Math.floor(C.phase / Math.PI);
   if (stride !== C.step && walk > 0.25) {   // a heavy boot lands
     C.sq.kick(-1.1);
+    heard.boot(C.x);
     C.beardX.kick(1.4);
     C.bob.kick(rnd(-3, 3));
     fx.puff(C.x, -0.12, s.root.position.z + 0.6, 8, 0xf3e3c8, { size: 0.24, power: 1.1, life: 0.55 });
@@ -730,7 +736,9 @@ function updateRuth(dt, t) {
   if (!r.root.visible) { D.x = p.x; return; }
   const dx = p.x - D.x, walk = Math.min(1, Math.abs(dx) / Math.max(dt, 1e-4) / 0.8), pull = D.pose === 'pull';
   D.x = p.x;
+  const stride = Math.floor(D.phase / Math.PI);
   D.phase += Math.min(0.3, Math.abs(dx) * 6);
+  if (walk > 0.3 && Math.floor(D.phase / Math.PI) !== stride) heard.slipper(p.x);
   p.y = -0.12 + Math.abs(Math.sin(D.phase)) * 0.05 * walk;
   r.root.rotation.y = D.yaw.step(dt);
   r.root.rotation.z = Math.sin(D.phase) * 0.045 * walk;
@@ -759,7 +767,7 @@ function updatePresents(dt) {
       h.v -= 11 * dt;
       h.y += h.v * dt;
       if (h.y <= 0) {
-        if (h.v < -0.9) { h.sq.kick(-1.6 + h.v * 0.3); h.v *= -0.38; } else h.v = 0;
+        if (h.v < -0.9) { heard.parcel(p.position.x, -h.v); h.sq.kick(-1.6 + h.v * 0.3); h.v *= -0.38; } else h.v = 0;
         h.y = 0;
       }
     }

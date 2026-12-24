@@ -2,10 +2,18 @@
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 
+const how = { bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, legalComments: 'none' };
 const out = await build({
-  entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, legalComments: 'none',
-  plugins: [{ name: 'one-three', setup(b) { b.onResolve({ filter: /^three$/ }, () => b.resolve('three/webgpu', { resolveDir: process.cwd(), kind: 'import-statement' })); } }],
+  ...how, entryPoints: ['src/main.js'],
+  plugins: [
+    { name: 'one-three', setup(b) { b.onResolve({ filter: /^three$/ }, () => b.resolve('three/webgpu', { resolveDir: process.cwd(), kind: 'import-statement' })); } },
+    { name: 'worker-text', setup(b) {   // import code from 'worker:./x.js' gives the bundled script as text, to be started from a blob
+      b.onResolve({ filter: /^worker:/ }, (a) => ({ path: join(a.resolveDir, a.path.slice(7)), namespace: 'worker' }));
+      b.onLoad({ filter: /.*/, namespace: 'worker' }, async (a) => ({ contents: (await build({ ...how, entryPoints: [a.path] })).outputFiles[0].text, loader: 'text' }));
+    } },
+  ],
 });
 const js = out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const html = readFileSync('src/index.html', 'utf8')

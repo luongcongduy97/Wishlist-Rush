@@ -12,6 +12,8 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const pick = (a) => a[(Math.random() * a.length) | 0];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const MAX_COOKIES = 5;
+const side = (x) => clamp(x / 5, -0.8, 0.8);   // where in the room something is, for the ears
+const sideOf = (it) => side(it.x ?? 0);
 
 /* ---------- game clock: tweens and delayed calls ---------- */
 let now = 0, jobs = [], paused = false;
@@ -52,12 +54,12 @@ function runScene() {
     if (r.line) {
       const [who, text, sec = readTime(text)] = s;
       say(who, text, false, sec + 0.25);
-      A.speak(VOICE[who], text);
+      A.speak(VOICE[who], text, { sec });
       r.until = now + sec * (r.i === r.steps.length ? r.tail : 1);
     } else if (s.ask) {
       r.until = Infinity;
       G.state = s.state;
-      offer(s.ask, () => { r.until = now; s.run?.(); });
+      offer(s.ask, () => { r.until = now + 0.9; s.run?.(); });   // the elf gets to say it before anybody answers
     } else {
       r.until = now + s.sec;
       s.run?.();
@@ -67,7 +69,7 @@ function runScene() {
 function nudge() { if (reel?.line && now - reel.from > 0.35) reel.until = now; }
 let answer = null;
 function offer(text, fn) { const a = $('ask'); a.textContent = `“${text}”`; a.hidden = false; answer = fn; }
-function press() { const fn = answer; answer = null; $('ask').hidden = true; A.play('cookie'); fn?.(); }
+function press() { const fn = answer; answer = null; $('ask').hidden = true; A.play('ask'); A.speak('elf', $('ask').textContent, { sec: 1.5 }); fn?.(); }
 
 /* ---------- state ---------- */
 const G = { state: 'boot', wish: -1, done: [], cookies: MAX_COOKIES, score: 0, streak: 0, granted: 0, wrong: 0, worst: null, got: [], time: 0, left: 0, taps: 0, gift: null, lock: 0, seen: false };
@@ -186,12 +188,14 @@ function tick(p) {
   li.textContent = '';
   li.append(img(p), el('span', '', PARTS[p].label));
   li.classList.add('ok');
+  after(0.13, () => A.play('check'));
   U.sparkle(li, 18);
 }
 function stamp(text, cls) {
   const s = $('l-stamp');
   s.textContent = text;
   s.className = 'stamp on ' + cls;
+  A.play('stamp', { good: cls === 'good' });
   after(0.18, () => U.sparkle(s, cls === 'good' ? 24 : 10, cls === 'good' ? undefined : ['#d92d3a', '#7a1f2a', '#ffb0a8']));
 }
 
@@ -255,6 +259,7 @@ function reset() {
   belt.queue = null;
   S.calmDown();
   A.birds(false);
+  A.hush();
   setPaused(false);
   $('say').className = 'say';
   $('letter').className = 'letter';
@@ -282,6 +287,7 @@ function demo(i) {   // the title screen shows off finished toys
   const g = S.toy(WISHES[i].parts), t = S.actors.toy;
   S.actors.toyRig.add(g);
   S.flourish();
+  A.play('show', { part: WISHES[i].parts[0] });
   tween(0.5, (e) => t.scale.setScalar(Math.max(0.01, e)), ease.back);
   tween(3, (_, k) => { t.rotation.y = -0.5 + k * 1.2; }, ease.lin);
   if (Math.random() < 0.5) S.mood('yay');
@@ -292,13 +298,14 @@ function setPaused(on) {
   paused = on;
   $('pause').hidden = !on;
   A.setDuck(on ? 0.35 : 1);
+  if (on) { A.belt(0); A.hush(); }
 }
 function sliders() {
   for (const n of document.querySelectorAll('[data-vol]')) {
     const k = n.dataset.vol, sync = () => { n.value = Math.round(A.save[k] * 100); n.style.setProperty('--v', n.value + '%'); };
     sync();
-    n.addEventListener('input', () => { A.unlock(); A.save[k] = n.value / 100; A.levels(); document.querySelectorAll(`[data-vol="${k}"]`).forEach((m) => { m.value = n.value; m.style.setProperty('--v', n.value + '%'); }); });
-    n.addEventListener('change', () => { A.store(); if (k === 'sfx') A.play('grab', 1); });
+    n.addEventListener('input', () => { A.unlock(); A.save[k] = n.value / 100; A.levels(); if (k === 'sfx') A.play('slide'); document.querySelectorAll(`[data-vol="${k}"]`).forEach((m) => { m.value = n.value; m.style.setProperty('--v', n.value + '%'); }); });
+    n.addEventListener('change', () => { A.store(); if (k === 'sfx') A.play('grab', { part: 'pony', n: 1 }); });
   }
 }
 
@@ -323,8 +330,8 @@ function nextWish() {
   if (newAct) {
     const act = ACTS[w.act], lines = [...act.open];
     banner(act.title, act.sub);
-    A.play('act');
     A.setMusic('jingle', { bpm: act.bpm, key: act.key, level: w.act });
+    A.play('act', { n: w.act });
     if (G.wish && G.cookies < MAX_COOKIES) { G.cookies++; after(0.5, () => A.play('cookie')); lines.unshift(['Mrs. Claus', 'Fresh cookie. Do not waste it.']); }
     after(1.55, () => playScene(lines, openLetter, 0.6));
   } else openLetter();
@@ -334,6 +341,8 @@ function nextWish() {
 function openLetter() {
   showLetter(wish);
   A.play('letter');
+  const w = wish;
+  after(0.95, () => { if (wish === w && G.state === 'pick' && !G.got.length) readOut(w); });
   belt.since = 2;
   after(0.35, () => {
     G.state = 'pick';
@@ -341,6 +350,12 @@ function openLetter() {
     if (G.wish === 0) hint('Tap the parts on the list');
     else if (G.wish === WISHES.findIndex((x) => x.clue === 'riddle')) hint('Work out what they mean');
   });
+}
+// Somebody murmurs the letter while you read it: the one who wrote it, or Santa once the pictures have fallen off.
+function readOut(w) {
+  if (w.voice) A.speak(w.voice, w.text, { sec: 1.2, soft: 0.45 });
+  else if (w.act === 1) A.speak('santa', w.text, { sec: 4.5, soft: 0.5 });
+  else A.speak('kid', w.text, { age: w.age, sec: 4.5, whisper: true });
 }
 // The parcel is gone: whoever is in the workshop has something to say about it, then the next letter comes.
 function between(w) {
@@ -358,7 +373,7 @@ function choose(it) {
   if (G.got.includes(it.id)) return;
   if (wish.parts.includes(it.id)) {
     G.got.push(it.id);
-    A.play('grab', G.got.length - 1);
+    A.play('grab', { part: it.id, n: G.got.length - 1, pan: sideOf(it) });
     grab(it);
     tick(it.id);
     if (G.got.length === wish.parts.length) { G.state = 'built'; hint(''); after(0.5, built); }
@@ -388,7 +403,7 @@ function arrange() {
       p.obj.rotation.y = r0 * (1 - e) + (far ? e * Math.PI * 2 : 0);
       p.obj.scale.setScalar(s0 + (1 - s0) * e);
       if (far && k > 0.06 && k < 0.94) S.trail(p.obj);
-    }, far ? ease.io : ease.out, () => { p.obj.rotation.y = 0; if (far) { S.land(S.BENCH_Y + to.y); A.play('land'); } });
+    }, far ? ease.io : ease.out, () => { p.obj.rotation.y = 0; if (far) { S.land(S.BENCH_Y + to.y); A.play('land', { part: p.id }); } });
     p.job = jobs[jobs.length - 1];
   }
 }
@@ -418,7 +433,7 @@ function loseCookie() {
   S.oops();
   if (!S.view.calm) S.shake(1);
 }
-const voice = (w, line, wait = 0) => after(wait, () => A.speak(w.voice || (w.age > 60 ? 'old' : 'kid'), line, w.age));
+const voice = (w, line, wait = 0, sec = 2) => after(wait, () => A.speak(w.voice || (w.age > 60 ? 'old' : 'kid'), line, { age: w.age, sec }));
 function mistake(id) {
   G.lock = now + 0.45;
   G.wrong++;
@@ -430,7 +445,7 @@ function mistake(id) {
   $('letter').classList.add('shake');
   say(wish.name, line, true);
   A.play('wrong');
-  voice(wish, line, 0.35);
+  voice(wish, line, 0.55);
   if (G.cookies <= 0) lose();
 }
 function late() {
@@ -484,6 +499,7 @@ function stats(box) {
 /* ---------- wrap and send ---------- */
 function built() {
   S.celebrate();
+  A.play('built');
   const t = S.actors.toy;
   tween(0.6, (e) => { t.rotation.y = e * Math.PI * 2; t.position.y = S.BENCH_Y + Math.sin(e * Math.PI) * 0.35; }, ease.io, () => { t.rotation.y = 0; });
   after(0.7, () => {
@@ -506,7 +522,7 @@ function tapStage() {
     G.taps++;
     G.lock = now + 0.08;
     S.box.step(G.taps);
-    A.play('wrap', G.taps);
+    A.play('wrap', { n: G.taps });
     if (G.taps < 3) return hint(`Wrap it! Tap ${3 - G.taps} more`);
     G.state = G.state === 'wrap' ? 'send' : 'santa-send';
     G.lock = now + 0.2;
@@ -541,13 +557,13 @@ function send() {
   U.sparkle($('pop'), 26 + Math.min(G.streak, 6) * 6);
   after(0.55, () => {
     const m = S.addPhoto(i, pics['toy' + i], w.name), s0 = m.scale.x, z = m.position.z;
-    tween(0.3, (e) => { m.scale.setScalar(s0 * (2.2 - 1.2 * e)); m.position.z = z + 0.6 * (1 - e); }, ease.in, () => A.play('land'));
+    tween(0.3, (e) => { m.scale.setScalar(s0 * (2.2 - 1.2 * e)); m.position.z = z + 0.6 * (1 - e); }, ease.in, () => A.play('pin', { pan: side(m.position.x) }));
   });
   stamp('Granted', 'good');
   S.mood('yay');
   clearToy();
   say(w.name, w.yes, false, 2);
-  voice(w, w.yes, 0.5);
+  voice(w, w.yes, 0.45, 1.45);
   hud();
   after(1.8, () => between(w));
 }
@@ -560,7 +576,7 @@ function santaLetter() {
   belt.target = 1.5;
   tween(1.6, (e) => S.setMood(e), ease.io);
   A.setMusic(null);
-  A.play('act');
+  A.play('midnight');
   banner('Midnight', 'All done! ...Wait. One more letter.');
   after(2.0, () => A.play('bird'));   // one bird, in the middle of a December night
   after(3.2, () => {
@@ -569,11 +585,11 @@ function santaLetter() {
     A.play('letter');
     A.setMusic('silent', { bpm: 76 });
     showLetter({ santa: true, text: SANTA.text, mark: SANTA.mark, time: 0 });
+    after(0.7, () => A.speak('santa', SANTA.text, { sec: 4.5, whisper: true }));
     after(1.8, () => { G.state = 'santa-ask'; offer(SANTA.ask, askSanta); });
   });
 }
 function santaEnters() {
-  after(0.2, () => A.play('step'));
   const s = S.actors.santa.root, x0 = S.view.right + 1.5;
   s.visible = true;
   s.position.x = x0;
@@ -597,7 +613,7 @@ function askSanta() {
     hint('Pick a present for Santa');
   });
 }
-const santaSays = (text, sec) => { say('Santa', text, false, sec); A.speak('santa', text); };
+const santaSays = (text, sec) => { say('Santa', text, false, sec); A.speak('santa', text, { sec }); };
 const santaX = () => (S.view.portrait ? 1.35 : 1.75);
 function chooseGift(it) {
   G.gift = it.id;
@@ -606,7 +622,7 @@ function chooseGift(it) {
   hint('');
   belt.on = false;
   belt.target = 1.5;
-  A.play('grab', 3);
+  A.play('grab', { part: it.id, n: 3, pan: sideOf(it) });
   grab(it);
   after(0.6, built);
 }
@@ -698,7 +714,7 @@ function truth() {
     ...T.again,
     { ask: T.ask, state: 'santa-again', run() { G.state = 'santa-evening'; $('l-list').firstChild.classList.add('ok'); U.sparkle($('l-list').firstChild, 14); } },
     ...T.asked,
-    { ask: T.promise, state: 'santa-promise', run() { G.state = 'santa-evening'; santa.mood = 'happy'; S.mood('yay'); S.hearts(); A.play('gift'); } },
+    { ask: T.promise, state: 'santa-promise', run() { G.state = 'santa-evening'; santa.mood = 'happy'; S.mood('yay'); S.hearts(); A.play('promise'); } },
     { sec: 2.2 },
   ], finish);
 }
@@ -707,7 +723,7 @@ function evening() {
   const T = STORY.evening;
   G.state = 'santa-evening';
   banner(T.title, T.sub);
-  A.play('act');
+  A.play('evening');
   A.birds(false);
   after(0.4, () => {
     clearToy();
@@ -757,10 +773,13 @@ function hit(x, y) {
   }
   return best;
 }
+let pointed = null;
 function move(e) {
   if (e.clientX == null) return;
   S.pointer(e.clientX, e.clientY);
   const over = e.pointerType === 'mouse' && !paused && document.body.classList.contains('playing') && (G.state === 'pick' || G.state === 'santa-pick') ? hit(e.clientX, e.clientY) : null;
+  if (over && over !== pointed) A.play('hover', { pan: sideOf(over) });
+  pointed = over;
   S.hover(over?.root ?? null);
   document.body.style.cursor = over ? 'pointer' : '';
 }
@@ -786,11 +805,12 @@ function step(dt) {
   runJobs();
   runScene();
   updateBelt(dt);
+  A.belt(belt.speed);
   if (G.time && (G.state === 'pick' || G.state === 'built' || G.state === 'wrap' || G.state === 'send')) {
     if (G.state !== 'built') G.left -= dt;
     $('time').style.transform = `scaleX(${clamp(G.left / G.time, 0, 1)})`;
     $('timer').classList.toggle('low', G.left < 7);
-    if (G.left < 6 && G.left > 0 && Math.ceil(G.left * 2) !== Math.ceil((G.left + dt) * 2)) A.play('tick');
+    if (G.left < 6 && G.left > 0 && Math.ceil(G.left * 2) !== Math.ceil((G.left + dt) * 2)) A.play('tick', { n: Math.ceil(G.left * 2), hurry: 1 - G.left / 6 });
     if (G.left <= 0) late();
   }
   S.update(dt, now, belt.speed);
@@ -846,6 +866,10 @@ async function boot() {
   fit();
   await S.warmUp();
   bar(100);
+  Object.assign(S.heard, {
+    boot: (x) => A.play('boot', { pan: side(x) }), slipper: (x) => A.play('slipper', { pan: side(x) }), hop: (x) => A.play('hop', { pan: side(x) }), gulp: () => A.play('gulp'),
+    parcel: (x, force) => A.play('parcel', { pan: side(x), force }), bounce: (part, x, force) => A.play('bounce', { part, force, pan: side(x) }),
+  });
   addEventListener('resize', fit);
   addEventListener('pointerdown', down);
   addEventListener('pointermove', move);

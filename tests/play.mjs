@@ -8,11 +8,12 @@ let failed = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
 
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-async function open(name, opts, query = '?test') {
+async function open(name, opts, query = '?test', before) {
   const ctx = await browser.newContext(opts), page = await ctx.newPage(), bad = [];
   page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !/GL Driver Message/.test(m.text()))) bad.push(m.text()); });
   page.on('pageerror', (e) => bad.push(String(e.stack)));
   page.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) bad.push('network request: ' + r.url()); });
+  if (before) await page.addInitScript(before);
   await page.goto(page0 + query);
   await page.waitForSelector('#title:not([hidden])', { timeout: 40000 });
   await page.addScriptTag({ path: bot });
@@ -152,7 +153,9 @@ async function menus(name, opts) {
   await page.waitForFunction(() => __wr.G.state === 'pick', null, { timeout: 25000 });
   const sound = await page.evaluate(() => __wr.audio.audioState());
   check(`${name}: music is playing`, sound.ctx === 'running' && sound.song === 'jingle' && sound.beat > 0, JSON.stringify(sound));
-  await page.evaluate(() => { const a = __wr.audio; for (const n of ['bird', 'paper', 'hat', 'blind']) a.play(n); a.birds(true); a.musicTick(); a.birds(false); });   // the bot plays without sound
+  await page.evaluate(() => { const a = __wr.audio; for (const n of a.CUE_NAMES) a.play(n, { part: 'duck', n: 1, force: 2, hurry: 0.5 }); a.birds(true); a.musicTick(); a.birds(false); });   // the bot plays without sound
+  const talk = await page.evaluate(async () => { const a = __wr.audio; await a.ready(); a.hush(); a.speak('santa', 'Good lad. Brings me sweets now.', { sec: 2 }); await a.settled(); return a.audioState(); });
+  check(`${name}: every sound is made, and people talk`, talk.made > 200 && talk.talking, JSON.stringify(talk));
   await press('#pause-btn');
   const t0 = await page.evaluate(() => __wr.now());
   await page.waitForTimeout(500);
@@ -172,11 +175,19 @@ async function menus(name, opts) {
   check(`${name}: volume is remembered`, (await page.locator('#sound [data-vol="music"]').inputValue()) === '20');
   await done();
 }
+// Some sites do not let a game start a worker: the sounds are then made between frames.
+async function noWorker(name, opts) {
+  const { page, done } = await open(name, opts, '?test', () => { delete window.Worker; });
+  await page.click('#play');
+  const s = await page.evaluate(async () => { const a = __wr.audio; await a.ready(); a.speak('kid', 'He is on time now!'); await a.settled(); return a.audioState(); });
+  check(`${name}: sounds without a worker`, s.made > 200 && s.talking, JSON.stringify(s));
+  await done();
+}
 const desktop = { viewport: { width: 1280, height: 720 } }, embed = { viewport: { width: 960, height: 540 } };
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, wide = { viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true };
 const jobs = [
   () => realInput('mouse', embed), () => realInput('touch', phone), () => realInput('touch-wide', wide),
-  () => endings('desktop', desktop, ['socks', 'cocoa', 'pillow', 'hug']), () => endings('phone', phone, ['hug']), () => losing('lose', embed), () => story('story', embed), () => menus('menu', desktop), () => menus('menu-touch', phone),
+  () => endings('desktop', desktop, ['socks', 'cocoa', 'pillow', 'hug']), () => endings('phone', phone, ['hug']), () => losing('lose', embed), () => story('story', embed), () => menus('menu', desktop), () => menus('menu-touch', phone), () => noWorker('no-worker', embed),
 ];
 const only = process.argv[2];   // optional: part of a test name, to run a subset
 if (only) jobs.splice(0, jobs.length, ...jobs.filter((j) => new RegExp(only).test(String(j))));

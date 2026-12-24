@@ -5,8 +5,9 @@ A 5 minute browser game for the 2026 Christmas Jam. You are the elf: read the le
 ```bash
 npm install
 npm run build   # dist/web/index.html and dist/wishlist-rush.zip (upload this to itch.io)
-npm test        # build, then play it start to finish in Chromium (needs Playwright)
+npm test        # build, check every sound, then play it start to finish in Chromium (needs Playwright)
 node tools/shots.mjs   # itch.io cover and screenshots
+node tools/listen.mjs out.wav 25   # record 25 seconds of play and measure the loudness
 ```
 
 | File | What it holds |
@@ -21,8 +22,12 @@ node tools/shots.mjs   # itch.io cover and screenshots
 | `src/motion.js` | Springs and falling, bouncing bits |
 | `src/main.js` | Rules, story scenes, screens, input |
 | `src/ui.js` | 2D sparkles, crumbs, snow and the rolling score |
-| `src/audio.js` | Synthesised sounds, voices and music |
+| `src/audio.js` | Mixing desk: what is heard at each moment, music, ambience, volume |
+| `src/foley.js` | Every sound effect and instrument, made sample by sample |
+| `src/voice.js` | The murmured voices |
+| `src/baker.js`, `src/worker.js` | Make the sounds in a worker while the game loads |
 | `src/logo.js` | Title lettering |
+| `SOUND.md` | The ASMR research, the sounds and how to change them, in Vietnamese |
 | `STORY.md` | The whole plot and its clues, in Vietnamese (spoilers) |
 | `ITCH_PAGE.md`, `itch/` | Text and pictures for the itch.io page |
 

@@ -1,5 +1,10 @@
-// All sound is synthesised here with Web Audio: no audio files.
+// The mixing desk: which sounds make up a moment, where in the room they are, the music and the air around it all.
+// The sounds themselves are made by foley.js and voice.js in a worker: no audio files. The reasons are in SOUND.md.
 // Melodies: "Jingle Bells" (J. L. Pierpont, 1857) and "Silent Night" (F. X. Gruber, 1818), both public domain.
+import code from 'worker:./worker.js';
+import { serve, NOTE_NAMES } from './baker.js';
+import { SR, FEEL } from './foley.js';
+
 const KEY = 'wishlist_rush';
 export const save = { music: 0.6, sfx: 0.8, best: 0, seen: 0 };   // seen: has reached the ending once
 try {
@@ -8,24 +13,63 @@ try {
 } catch { /* storage blocked: keep the defaults */ }
 export function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* ignore */ } }
 
-let AC = null, music, sfx, noise, voices = 0;
-const hz = (m) => 440 * 2 ** ((m - 69) / 12), rnd = (a, b) => a + Math.random() * (b - a);
+const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+/* ---------- the workshop's own sounds arrive one by one while the game loads ---------- */
+const bank = {}, waiting = [];   // bank: foley = [versions], instruments = [[note, sound]]
+let made = 0, complete = false, ask;
+function arrived(m) {
+  if (m.done) { complete = true; waiting.splice(0).forEach((f) => f()); return; }
+  let b = null;
+  try {
+    b = new AudioBuffer({ length: m.l.length, numberOfChannels: m.r ? 2 : 1, sampleRate: SR });
+    b.copyToChannel(m.l, 0);
+    if (m.r) b.copyToChannel(m.r, 1);
+  } catch { /* an old browser: the game goes on without this sound */ }
+  if (m.said) return spoken(b);
+  made++;
+  if (b) (bank[m.name] ??= []).push(NOTE_NAMES.includes(m.name) ? [m.i, b] : b);
+  if (m.name === 'room' && echo) echo.buffer = b;
+}
+function start() {
+  const here = () => { const f = serve(arrived); ask = f; f({ bake: true }); };   // no workers allowed: make them here, between frames
+  if (!window.AudioContext && !window.webkitAudioContext) return;
+  try {
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), w = new Worker(url);
+    ask = (m) => w.postMessage(m);
+    w.onmessage = (e) => arrived(e.data);
+    w.onerror = (e) => { e.preventDefault(); w.onmessage = null; w.terminate(); if (!made) here(); };
+    ask({ bake: true });
+  } catch { here(); }
+}
+/** For the tests and the recorder: when every sound has been made, and when nobody is about to speak. */
+export const ready = () => new Promise((f) => (complete ? f() : waiting.push(f)));
+export const settled = () => new Promise((f) => { const look = () => (asked ? setTimeout(look, 1) : f()); look(); });
+
+/* ---------- the desk ---------- */
+let AC = null, music, dipper, sfx, echo, busy = 0;
 // Browsers only allow sound after a click or tap, so this is called from one.
 export function unlock() {
   if (!AC) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
-    AC = new Ctx();
-    const limit = AC.createDynamicsCompressor();
-    limit.threshold.value = -8; limit.knee.value = 6; limit.ratio.value = 6; limit.attack.value = 0.003; limit.release.value = 0.2;
-    limit.connect(AC.destination);
-    music = AC.createGain(); sfx = AC.createGain();
-    music.gain.value = 0; sfx.gain.value = 0;
-    music.connect(limit); sfx.connect(limit);
-    noise = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    try { AC = new Ctx({ sampleRate: SR, latencyHint: 'interactive' }); } catch { AC = new Ctx(); }
+    const eq = (type, f, gain, q = 0.7) => { const b = AC.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = gain; b.Q.value = q; return b; };
+    // no rumble that only wastes a small speaker, a dip where sounds turn sharp, and a little light on the fine detail at the very top
+    const floor = eq('highpass', 45, 0), low = eq('lowshelf', 130, -3), dip = eq('peaking', 5000, -4, 0.8), top = eq('highshelf', 9500, 4), lift = AC.createGain(), roof = AC.createWaveShaper();
+    const press = (threshold, knee, ratio, attack, release) => { const c = AC.createDynamicsCompressor(); Object.entries({ threshold, knee, ratio, attack, release }).forEach(([k, v]) => { c[k].value = v; }); return c; };
+    const glue = press(-22, 14, 2.4, 0.012, 0.28), limit = press(-5, 0, 20, 0.001, 0.09);
+    lift.gain.value = 1.25;
+    roof.curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = i / 1024 - 1, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.2 * Math.tanh((a - 0.7) / 0.2)); });   // never above 0.9, and never a hard edge
+    [floor, low, dip, top, glue, lift, limit, roof, AC.destination].reduce((a, b) => { a.connect(b); return b; });
+    music = AC.createGain(); sfx = AC.createGain(); dipper = AC.createGain(); echo = AC.createConvolver();
+    music.gain.value = sfx.gain.value = 0;
+    echo.normalize = false;
+    if (bank.room) echo.buffer = bank.room[0];
+    music.connect(dipper); dipper.connect(floor); sfx.connect(floor);
+    // each side has its own way into the echo, so that both volume sliders reach it
+    for (const bus of [music, sfx]) { bus.room = AC.createGain(); bus.sent = AC.createGain(); bus.room.connect(bus.sent); bus.sent.connect(echo); bus.sent.gain.value = 0; }
+    echo.connect(floor);
     levels();
   }
   if (AC.state !== 'running' && !document.hidden) AC.resume().catch(() => {});
@@ -33,101 +77,158 @@ export function unlock() {
 let duck = 1;
 export function levels() {
   if (!AC) return;
-  music.gain.setTargetAtTime(save.music * 0.65 * duck, AC.currentTime, 0.08);
-  sfx.gain.setTargetAtTime(save.sfx * 1.15, AC.currentTime, 0.03);
+  const m = save.music * 1.5 * duck, s = save.sfx * 1.15, t = AC.currentTime;
+  music.gain.setTargetAtTime(m, t, 0.12); music.sent.gain.setTargetAtTime(m, t, 0.12);
+  sfx.gain.setTargetAtTime(s, t, 0.03); sfx.sent.gain.setTargetAtTime(s, t, 0.03);
 }
 export function sleep(on) { if (AC) (on ? AC.suspend() : AC.resume()).catch(() => {}); }
 const live = () => AC && AC.state === 'running';
-
-/* ---------- building blocks ---------- */
-function tone(bus, t, f, dur, { type = 'sine', peak = 0.2, attack = 0.005, to = 0, cut = 0, vib = 0 } = {}) {
-  if (bus === sfx && voices > 26) return;
-  const o = AC.createOscillator(), g = AC.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(f, t);
-  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(peak, t + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  let out = o, lfo;
-  if (cut) { const l = AC.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = cut; o.connect(l); out = l; }
-  if (vib) { lfo = AC.createOscillator(); const a = AC.createGain(); lfo.frequency.value = 6.5; a.gain.value = f * vib; lfo.connect(a); a.connect(o.frequency); lfo.start(t); lfo.stop(t + dur); }
-  out.connect(g); g.connect(bus);
-  o.start(t); o.stop(t + dur + 0.02);
-  voices++;
-  o.onended = () => { voices--; g.disconnect(); };
+/** The music steps back for a moment, so that a quiet sound or a voice can be heard. */
+function dip(depth, sec, wait = 0) {
+  const g = dipper.gain, t = AC.currentTime + wait;
+  g.cancelScheduledValues(t);
+  g.setTargetAtTime(depth, t, 0.09);
+  g.setTargetAtTime(1, t + sec, 0.45);
 }
-function hiss(bus, t, dur, f0, f1, { q = 1, peak = 0.2, type = 'bandpass', attack = 0.004 } = {}) {
-  const n = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain();
-  n.buffer = noise;
-  b.type = type; b.Q.value = q;
-  b.frequency.setValueAtTime(f0, t);
-  b.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(peak, t + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  n.connect(b); b.connect(g); g.connect(bus);
-  n.start(t, Math.random() * 0.4); n.stop(t + dur + 0.02);
-  n.onended = () => g.disconnect();
-}
-const bell = (bus, t, f, dur, peak) => { tone(bus, t, f, dur, { peak }); tone(bus, t, f * 2.76, dur * 0.45, { peak: peak * 0.3 }); tone(bus, t, f * 5.4, dur * 0.2, { peak: peak * 0.14 }); };
 
-/* ---------- sound effects ---------- */
-const FX = {
-  click: (t) => { tone(sfx, t, 620, 0.07, { type: 'triangle', peak: 0.2, to: 900 }); },
-  letter: (t) => { hiss(sfx, t, 0.22, 900, 3800, { peak: 0.22, q: 0.7, attack: 0.05 }); },
-  grab: (t, n = 0) => { const f = hz(72 + [0, 4, 7, 12][n % 4]); tone(sfx, t, f * 0.7, 0.12, { type: 'triangle', peak: 0.28, to: f * 1.4 }); bell(sfx, t + 0.06, f, 0.4, 0.17); },
-  land: (t) => { tone(sfx, t, 210, 0.12, { peak: 0.38, to: 90 }); hiss(sfx, t, 0.05, 1500, 700, { peak: 0.14 }); },
-  wrong: (t) => {   // two sour honks, then somebody bites a cookie
-    tone(sfx, t, 233, 0.2, { type: 'sawtooth', peak: 0.2, cut: 900, vib: 0.03 });
-    tone(sfx, t + 0.2, 174, 0.42, { type: 'sawtooth', peak: 0.22, to: 146, cut: 750, vib: 0.05 });
-    for (let i = 0; i < 4; i++) hiss(sfx, t + 0.5 + i * 0.075, 0.055, rnd(1800, 3000), 900, { peak: 0.34 - i * 0.05, q: 2.4 });
-  },
-  poof: (t) => { hiss(sfx, t, 0.3, 500, 2200, { peak: 0.3, q: 0.6, attack: 0.02 }); tone(sfx, t, 160, 0.2, { peak: 0.25, to: 420 }); },
-  wrap: (t, n = 1) => { hiss(sfx, t, 0.13, 2400 + n * 500, 5200, { peak: 0.3, q: 0.8 }); tone(sfx, t, hz(64 + n * 4), 0.16, { type: 'triangle', peak: 0.26 }); if (n === 3) bell(sfx, t + 0.05, hz(84), 0.5, 0.14); },
-  send: (t) => { hiss(sfx, t, 0.55, 400, 4200, { peak: 0.36, q: 0.8, attack: 0.12 }); tone(sfx, t, 180, 0.5, { peak: 0.2, to: 1100 }); [79, 84, 88, 91].forEach((m, i) => bell(sfx, t + 0.42 + i * 0.075, hz(m), 0.6, 0.15)); },
-  late: (t) => { [67, 66, 65, 64].forEach((m, i) => tone(sfx, t + i * 0.24, hz(m - 12), i === 3 ? 0.8 : 0.24, { type: 'sawtooth', peak: 0.17, cut: 800, vib: i === 3 ? 0.04 : 0 })); },
-  tick: (t) => { tone(sfx, t, 1250, 0.035, { type: 'square', peak: 0.07 }); },
-  act: (t) => { [60, 67, 72, 76].forEach((m, i) => bell(sfx, t + i * 0.09, hz(m), 1.2, 0.2)); },
-  cookie: (t) => { [76, 79, 84].forEach((m, i) => bell(sfx, t + i * 0.08, hz(m), 0.5, 0.16)); },
-  lose: (t) => { [60, 59, 58, 57].forEach((m, i) => tone(sfx, t + i * 0.3, hz(m - 7), i === 3 ? 1.3 : 0.3, { type: 'sawtooth', peak: 0.22, cut: 850, vib: i === 3 ? 0.05 : 0 })); },
-  step: (t) => { for (let i = 0; i < 5; i++) { tone(sfx, t + i * 0.27, 95, 0.13, { peak: 0.4, to: 55 }); hiss(sfx, t + i * 0.27, 0.09, 5200, 6800, { peak: 0.06, q: 3 }); } },
-  gift: (t) => { [72, 76, 79, 84, 88, 91, 96].forEach((m, i) => bell(sfx, t + i * 0.085, hz(m), 1.3, 0.16)); hiss(sfx, t, 0.4, 600, 3000, { peak: 0.25, q: 0.6 }); },
-  bird: (t) => chirp(t, 0.13),
-  paper: (t) => { hiss(sfx, t, 0.13, 2600, 5200, { peak: 0.16, q: 0.8, attack: 0.03 }); hiss(sfx, t + 0.1, 0.16, 4200, 1800, { peak: 0.1, q: 0.8, attack: 0.03 }); },
-  hat: (t) => { hiss(sfx, t, 0.35, 700, 2400, { peak: 0.16, q: 0.6, attack: 0.1 }); [88, 91, 88].forEach((m, i) => bell(sfx, t + 0.12 + i * 0.13, hz(m), 0.35, 0.07)); },
-  blind: (t) => { for (let i = 0; i < 17; i++) hiss(sfx, t + i * 0.115 - i * i * 0.0016, 0.05, 1500 + i * 50, 800, { peak: 0.13, q: 2 }); hiss(sfx, t, 1.9, 380, 900, { peak: 0.12, q: 0.6, attack: 0.3 }); [72, 76, 79, 84].forEach((m, i) => bell(sfx, t + 0.9 + i * 0.16, hz(m), 1.8, 0.09)); },
+/* ---------- playing a sound ---------- */
+/** pan: -1 left ear .. 1 right ear. room: how much echo. cut: duller, in Hz. at: a time, or wait: seconds from now. */
+function sound(b, { at = 0, wait = 0, gain = 1, rate = 1, pan = 0, room = 0.1, cut = 0, bus = sfx, len = 0, fade = 0.12, must = false } = {}) {
+  if (!b || (busy > 60 && !must)) return null;   // enough is enough, but nobody is ever cut out of a conversation
+  const t = at || AC.currentTime + 0.004 + wait, n = AC.createBufferSource(), g = AC.createGain();
+  let end = n;
+  n.buffer = b;
+  n.playbackRate.value = rate;
+  if (cut) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.Q.value = 0.5; end.connect(f); end = f; }
+  end.connect(g); end = g;
+  g.gain.value = gain;
+  if (pan && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); end.connect(p); end = p; }
+  end.connect(bus);
+  if (room) { const s = AC.createGain(); s.gain.value = room; end.connect(s); s.connect(bus.room); }
+  n.start(t);
+  if (len) { g.gain.setValueAtTime(gain, t + len); g.gain.setTargetAtTime(0, t + len, fade); n.stop(t + len + fade * 6); }
+  busy++;
+  n.onended = () => { busy--; g.disconnect(); end.disconnect(); };
+  return { n, g, end };
+}
+const last = {};
+/** One version of a foley sound, never the same one twice running, and never at quite the same pitch or level. */
+function foley(name, o = {}) {
+  const all = bank[name];
+  if (!all) return;
+  const i = o.pick ?? (all.length > 1 ? ((last[name] ?? 0) + 1 + ((Math.random() * (all.length - 1)) | 0)) % all.length : 0);
+  last[name] = i;
+  return sound(all[i % all.length], { ...o, gain: (o.gain ?? 1) * rnd(0.88, 1.08), rate: (o.rate ?? 1) * rnd(0.965, 1.035) });
+}
+function note(kind, m, o = {}) {
+  const all = bank[kind];
+  if (!all) return;
+  let best = all[0];
+  for (const x of all) if (Math.abs(x[0] - m) < Math.abs(best[0] - m)) best = x;
+  return sound(best[1], { room: 0.22, ...o, rate: 2 ** ((m - best[0]) / 12) * (o.rate ?? 1) });
+}
+
+/* ---------- moments: what is heard when something happens ---------- */
+// The notes the game plays always belong to the chord the music is on, so getting something right sounds right.
+const chordNow = () => { const s = SONGS[now.song], c = s ? CH[s.chords[Math.floor(now.beat / s.bar) % s.chords.length]] : CH.C; return c.map((m) => m + now.key); };
+const tone = (n) => { const c = chordNow(); return c[n % 3] + 12 * (1 + Math.floor(n / 3)); };
+const rise = (kind, list, gap, o = {}) => list.forEach((n, i) => note(kind, tone(n), { ...o, wait: (o.wait ?? 0) + i * gap, gain: (o.gain ?? 0.5) * rnd(0.9, 1.05), pan: (i % 2 ? 1 : -1) * 0.3 }));
+const feel = (part) => 't_' + (FEEL[part] ?? 'wood');
+const QUARTERS = [[76, 74, 72, 67], [72, 76, 74, 67], [72, 74, 76, 72], [76, 72, 74, 67]];   // the Westminster Quarters, 1793
+const CUES = {
+  click: () => foley('click', { room: 0.05 }),
+  hover: ({ pan }) => foley('hover', { pan, room: 0.03 }),
+  slide: () => foley('tick', { gain: 0.7, room: 0.02 }),
+  letter: () => { dip(0.7, 1); foley('letter', { pan: -0.2 }); },
+  grab: ({ part, n = 0, pan }) => { foley('tray', { pan }); foley(feel(part), { pan, wait: 0.015 }); note('thumb', tone(n), { gain: 0.62, wait: 0.04, pan: pan * 0.5 }); },
+  check: () => foley('check', { pan: -0.35, room: 0.05 }),
+  land: ({ part }) => { foley('bench', { gain: 0.8 }); foley(feel(part), { gain: 0.62, rate: 0.94, cut: 3800, wait: 0.01 }); },
+  show: ({ part }) => foley(feel(part), { gain: 0.3, pan: 0.25, room: 0.25 }),
+  built: () => rise('box', [2, 3, 4, 5], 0.085, { gain: 0.42 }),
+  bounce: ({ part, force, pan }) => { const k = clamp(force / 5, 0.12, 1); foley(feel(part), { gain: 0.75 * k, rate: 1.05, cut: 1200 + 4200 * k, pan }); foley('parcel', { gain: 1.1 * k, pan, rate: 0.8 }); },
+  wrong: () => { dip(0.6, 1.8); foley('bomp', { gain: 0.95 }); foley('bite', { wait: 0.42, pan: 0.2 }); for (let i = 0; i < 4; i++) foley('munch', { wait: 0.86 + i * rnd(0.27, 0.31), gain: 1 - i * 0.17, pan: 0.2 }); },
+  poof: () => foley('poof'),
+  wrap: ({ n }) => { dip(0.8, 0.6); foley('wrap' + n, { room: 0.07 }); note('thumb', tone(n - 1), { gain: 0.4, wait: 0.02 }); },
+  send: () => { foley('launch'); rise('box', [3, 4, 5, 6], 0.09, { gain: 0.45, wait: 0.42 }); },
+  gulp: () => foley('gulp', { room: 0.3 }),
+  pin: ({ pan }) => foley('pin', { pan, room: 0.2 }),
+  stamp: ({ good }) => foley('stamp', { wait: 0.11, pan: -0.3, rate: good ? 1.04 : 0.86, room: 0.08 }),
+  tick: ({ n, hurry }) => foley('tick', { pick: n % 4, gain: 0.7 + 0.75 * hurry, room: 0.16 }),
+  late: () => { dip(0.45, 1.8); [67, 64, 62, 60].forEach((m, i) => { const s = note('box', m + 12 + now.key, { wait: 0.12 + i * (0.24 + i * 0.05), gain: 0.5 - i * 0.05 }); if (s) s.n.playbackRate.setTargetAtTime(s.n.playbackRate.value * 0.955, AC.currentTime + 0.3 + i * 0.3, 0.25); }); foley('sigh', { wait: 1.1 }); },   // the spring runs down
+  act: ({ n = 0 }) => { dip(0.42, 1.6); QUARTERS[n % 4].forEach((m, i) => note('chime', m + now.key, { wait: 0.04 + i * 0.36, gain: 0.62, pan: 0.15, room: 0.35 })); },
+  midnight: () => { QUARTERS[3].forEach((m, i) => note('chime', m, { wait: 0.04 + i * 0.4, gain: 0.55, room: 0.4 })); for (let i = 0; i < 2; i++) note('chime', 55, { wait: 1.9 + i * 1.25, gain: 0.62 - i * 0.16, room: 0.5 }); },
+  evening: () => { for (let i = 0; i < 3; i++) note('chime', 60, { wait: 0.05 + i * 1.1, gain: 0.55 - i * 0.1, room: 0.5 }); },
+  cookie: () => { foley('plate', { pan: -0.3 }); rise('thumb', [2, 4], 0.1, { gain: 0.35, wait: 0.12 }); },
+  ask: () => rise('felt', [0, 1, 2], 0.05, { gain: 0.5 }),
+  lose: () => { [60, 59, 57, 52].forEach((m, i) => { note('felt', m + now.key, { wait: i * 0.46, gain: 0.7 - i * 0.08, room: 0.4 }); note('felt', m - 8 + now.key, { wait: i * 0.46 + 0.02, gain: 0.35, room: 0.4 }); }); for (const m of [45, 52, 57]) note('hum', m + now.key, { wait: 1.2, gain: 0.3, room: 0.4 }); },
+  boot: ({ pan }) => foley('boot', { pan, room: 0.18 }),
+  slipper: ({ pan }) => foley('slipper', { pan, room: 0.12 }),
+  hop: ({ pan }) => foley('hop', { pan }),
+  parcel: ({ pan, force }) => foley('parcel', { pan, gain: clamp(force / 2, 0.2, 1), rate: rnd(0.85, 1.25) }),
+  gift: () => { dip(0.65, 1.4); foley('tear'); rise('box', [0, 1, 2, 3, 4, 5, 6], 0.13, { gain: 0.42, wait: 0.75 }); [0, 1, 2].forEach((n) => note('hum', tone(n) - 12, { wait: 0.7, gain: 0.3, room: 0.4 })); },
+  promise: () => { rise('felt', [0, 1, 2, 3], 0.16, { gain: 0.55 }); rise('box', [3, 4, 5, 6, 8], 0.2, { gain: 0.34, wait: 0.5 }); [0, 1, 2].forEach((n) => note('hum', tone(n) - 12, { wait: 0.2, gain: 0.4, room: 0.4 })); },
+  bird: () => foley('chirp', { room: 0.8, gain: 1.1, pan: -0.4 }),
+  paper: () => { dip(0.75, 0.5); foley('paper', { pan: -0.2 }); },
+  hat: () => { dip(0.75, 0.9); foley('hat'); },
+  blind: () => { foley('blind', { pan: -0.05 }); [0, 1, 2, 3].forEach((n, i) => note('felt', tone(n), { wait: 1 + i * 0.32, gain: 0.45, room: 0.4 })); [0, 1, 2].forEach((n) => note('hum', tone(n) - 12, { wait: 0.9, gain: 0.35, room: 0.5 })); },
 };
-// a little phrase of whistles, never twice the same
-function chirp(t, peak = 0.08) {
-  const f = rnd(2700, 3900), n = 2 + ((Math.random() * 4) | 0);
-  for (let i = 0; i < n; i++) { const a = f * rnd(0.85, 1.2); tone(sfx, t + i * rnd(0.1, 0.15), a, rnd(0.07, 0.12), { peak: peak * rnd(0.6, 1), attack: 0.018, to: a * rnd(0.72, 1.3) }); }
-}
-let singing = false, nextBird = 0;
-/** Birdsong, for a morning in June. */
-export function birds(on) { singing = on; nextBird = 0; }
-export function play(name, arg) { if (live() && save.sfx > 0) FX[name](AC.currentTime + 0.005, arg); }
+export const CUE_NAMES = Object.keys(CUES);
+export function play(name, o = {}) { if (live() && save.sfx > 0) CUES[name]({ pan: 0, n: 0, ...o }); }
 
-// Nonsense voices: one blip per syllable, pitched by who is talking.
-export function speak(kind, text, age = 6) {
+/* ---------- people: a murmur for every line ---------- */
+const SEAT = { santa: 0.34, old: -0.26, elf: 0.12, kid: -0.42, dog: -0.3, cat: -0.3 };
+let lineNo = 0, asked = null, wanted = null, talking = null;
+/** Whoever is talking stops, mid-word if need be. */
+export function hush() {
+  lineNo++;
+  wanted = null;
+  if (talking && AC) { talking.g.gain.setTargetAtTime(0, AC.currentTime, 0.035); try { talking.n.stop(AC.currentTime + 0.25); } catch { /* already over */ } }
+  talking = null;
+}
+/** sec: how long the line stays up. whisper: only breath, right at the ear. soft: 0..1, how loud. */
+export function speak(kind, text, { age = 6, sec = 3, whisper = false, soft = 1, pan = SEAT[kind] ?? 0 } = {}) {
+  hush();
   if (!live() || save.sfx <= 0) return;
-  const t0 = AC.currentTime + 0.12;
-  if (kind === 'dog') { for (let i = 0; i < 2; i++) { tone(sfx, t0 + i * 0.25, 330, 0.14, { type: 'sawtooth', peak: 0.26, to: 130, cut: 1100 }); hiss(sfx, t0 + i * 0.25, 0.1, 900, 400, { peak: 0.18 }); } return; }
-  if (kind === 'cat') { tone(sfx, t0, 520, 0.18, { type: 'sawtooth', peak: 0.13, to: 880, cut: 1900, attack: 0.05 }); tone(sfx, t0 + 0.17, 880, 0.42, { type: 'sawtooth', peak: 0.14, to: 430, cut: 1700, attack: 0.02 }); return; }
-  const base = kind === 'santa' ? 118 : kind === 'old' ? 235 : 520 - age * 17, n = Math.min(kind === 'santa' ? 11 : 13, Math.ceil(text.length / 3.4)), gap = kind === 'santa' ? 0.125 : 0.09;
-  for (let i = 0; i < n; i++) {
-    const t = t0 + i * gap, f = base * rnd(0.88, 1.18) * (i === n - 1 ? 0.85 : 1), g = AC.createGain(), o = AC.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f, t);
-    o.frequency.linearRampToValueAtTime(f * rnd(0.85, 1.12), t + gap);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.5, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + gap * 0.95);
-    for (const [c, q] of [[rnd(420, 950), 6], [rnd(1100, 2300), 8]]) { const b = AC.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = c * (kind === 'santa' ? 0.75 : 1); b.Q.value = q; o.connect(b); b.connect(g); }
-    g.connect(sfx);
-    o.start(t); o.stop(t + gap);
-    o.onended = () => g.disconnect();
+  wanted = { id: lineNo, n: lineNo, kind, text, age, sec, whisper, level: whisper ? -29 : -22, soft, pan, due: AC.currentTime + 0.1 };
+  if (!asked) request();
+}
+function request() { asked = wanted; wanted = null; ask({ say: asked }); }
+function spoken(b) {
+  const s = asked;
+  asked = null;
+  if (wanted) return request();
+  if (!s || s.id !== lineNo || !live() || !b) return;
+  const t = Math.max(s.due, AC.currentTime + 0.01);
+  talking = sound(b, { at: t, gain: s.soft, pan: s.pan, room: s.whisper ? 0.03 : 0.1, must: true });
+  if (talking && s.whisper && talking.end.pan) { const p = talking.end.pan; p.setValueAtTime(-0.85, t); p.linearRampToValueAtTime(0.1, t + b.duration); }   // it wanders from one ear towards the other
+  dip(s.whisper ? 0.85 : 0.68, b.duration);
+}
+
+/* ---------- the air: a stove and snow wind at night, leaves and birds in June ---------- */
+const loops = {};
+let singing = false, nextBird = 0, nextSpark = 0, turning = 0;
+/** Birdsong, for a morning in June. The winter night goes quiet for as long as it lasts. */
+export function birds(on) { singing = on; nextBird = 0; }
+/** How fast the belt runs: the slats knock faster and sound lighter. */
+export function belt(speed) { turning = speed; }
+function drone(name, level, rate = 1) {
+  if (!bank[name]) return;
+  const l = (loops[name] ??= {});
+  if (!l.n) {
+    l.n = AC.createBufferSource(); l.g = AC.createGain();
+    l.n.buffer = bank[name][0]; l.n.loop = true; l.g.gain.value = 0;
+    l.n.connect(l.g); l.g.connect(sfx); l.n.start(AC.currentTime, Math.random());
   }
+  if (Math.abs((l.level ?? -1) - level) > 0.015) { l.level = level; l.g.gain.setTargetAtTime(level, AC.currentTime, level ? 0.6 : 0.18); }
+  if (Math.abs((l.rate ?? 1) - rate) > 0.015) { l.rate = rate; l.n.playbackRate.setTargetAtTime(rate, AC.currentTime, 0.1); }
+}
+function atmosphere() {
+  const t = AC.currentTime;
+  drone('night', singing ? 0 : 1);
+  drone('day', singing ? 1 : 0);
+  drone('belt', turning > 0.05 ? clamp(0.35 + turning * 0.4, 0, 1) : 0, clamp(turning, 0.3, 2.1));
+  if (singing && t >= nextBird) { if (nextBird) foley('chirp', { room: rnd(0.4, 1), gain: rnd(0.3, 0.95), pan: rnd(-0.8, 0.8), rate: rnd(0.9, 1.12) }); nextBird = t + rnd(0.5, 1.9); }
+  if (!singing && t >= nextSpark) { if (nextSpark) foley('ember', { gain: 0.25 + Math.random() ** 3, pan: rnd(-0.85, -0.35), room: 0.25, rate: rnd(0.8, 1.25) }); nextSpark = t - Math.log(1 - Math.random()) * 0.42 + 0.02; }
 }
 
 /* ---------- music ---------- */
@@ -168,30 +269,34 @@ export function setMusic(song, { bpm = 110, key = 0, level = 0 } = {}) {
 }
 export function setDuck(v) { duck = v; levels(); }
 export function musicTick() {   // called every frame; schedules a little ahead
-  if (singing && live() && save.sfx > 0 && AC.currentTime >= nextBird) { chirp(AC.currentTime + 0.02, rnd(0.03, 0.085)); nextBird = AC.currentTime + rnd(0.35, 1.5); }
+  if (live() && save.sfx > 0) atmosphere();
   if (!live() || !now.song || save.music <= 0) { now.next = 0; return; }
   const T = AC.currentTime;
   if (now.next < T) now.next = T + 0.06;
   const s = SONGS[now.song], half = 30 / now.bpm;
   while (now.next < T + 0.22) {
-    const t = now.next, b = now.beat, bar = Math.floor(b / s.bar), inBar = b % s.bar, chord = CH[s.chords[bar]], root = ROOT[s.chords[bar]], k = now.key;
-    const n = s.at.get(b);
-    if (now.song === 'silent') {
-      if (n) bell(music, t, hz(n[0] + 12 + k), Math.min(2.6, n[1] * half * 2 + 0.9), 0.24);
-      if (inBar % 1 === 0) tone(music, t, hz(chord[inBar] + k), 1.3, { type: 'triangle', peak: 0.075 });
-      if (inBar === 0) tone(music, t, hz(root + 12 + k), 2.2, { type: 'triangle', peak: 0.2, attack: 0.03 });
+    const b = now.beat, bar = Math.floor(b / s.bar), inBar = b % s.bar, chord = CH[s.chords[bar]], root = ROOT[s.chords[bar]], k = now.key, n = s.at.get(b);
+    // small hands, not a machine: a few milliseconds early or late, a little softer or louder
+    const hand = (kind, m, gain, o = {}) => note(kind, m, { bus: music, at: now.next + rnd(0, 0.009), gain: gain * rnd(0.86, 1.06), ...o });
+    const beatLen = half * 2, tap = (kind, gain, pan) => { const all = bank[kind]; if (all) sound(all[(Math.random() * all.length) | 0][1], { bus: music, at: now.next + rnd(0, 0.006), gain: gain * rnd(0.8, 1.1), rate: rnd(0.95, 1.06), pan, room: 0.12 }); };
+    if (now.song === 'silent') {   // a music box, a felted piano, and somebody humming in the next room
+      if (n) hand('box', n[0] + 12 + k, 0.6, { pan: -0.15, room: 0.4 });
+      if (inBar % 1 === 0) hand('felt', chord[inBar] + k, inBar ? 0.34 : 0.42, { pan: 0.2, room: 0.3 });
+      if (inBar === 0) { hand('felt', root + 12 + k, 0.5, { pan: 0.1 }); chord.forEach((c, i) => hand('hum', c - (i ? 0 : 12) + k, 0.26, { pan: (i - 1) * 0.5, room: 0.5, len: beatLen * s.bar, fade: 0.35 })); }
     } else {
       if (n) {
-        bell(music, t, hz(n[0] + 12 + k), Math.min(1.1, n[1] * half * 2 + 0.35), 0.2);
-        tone(music, t, hz(n[0] + k), Math.min(0.5, n[1] * half * 2), { type: 'triangle', peak: 0.13 });
+        hand('box', n[0] + 12 + k, inBar === 0 ? 0.56 : 0.48, { pan: -0.12, room: 0.28 });
+        hand('felt', n[0] + k, 0.4, { pan: 0.12, len: n[1] * beatLen * 0.9 });
       }
-      if (inBar % 2 === 0) tone(music, t, hz(root + (inBar ? 7 : 0) + k), 0.32, { type: 'triangle', peak: 0.36 });
-      if (inBar % 2 === 1) for (const c of chord) tone(music, t, hz(c + k), 0.13, { type: 'square', peak: 0.032, cut: 1700 });
-      if (now.level >= 1) hiss(music, t, 0.07, 7200, 8600, { type: 'highpass', q: 0.7, peak: inBar % 1 ? 0.045 : 0.09 });
-      if (now.level >= 2) { if (inBar % 1 === 0) tone(music, t, 130, 0.12, { peak: 0.36, to: 50 }); if (inBar % 2 === 1) hiss(music, t, 0.09, 1900, 1300, { peak: 0.17, q: 0.7 }); }
+      if (inBar % 2 === 0) hand('bass', root + (inBar ? 7 : 0) + k, 0.5, { room: 0.05, len: beatLen * 1.1 });
+      if (inBar % 2 === 1) chord.forEach((c, i) => hand('felt', c + k, 0.21, { pan: (i - 1) * 0.4, len: 0.12, fade: 0.05 }));
+      if (now.level < 2 && inBar === 0) chord.forEach((c, i) => hand('hum', c + k, 0.12, { pan: (i - 1) * 0.6, room: 0.4, len: beatLen * s.bar * 0.9, fade: 0.25 }));
+      if (now.level >= 1) tap('sleigh', inBar % 1 ? 0.45 : 0.85, 0.3);
+      if (now.level >= 2) { if (inBar % 1 === 0) tap('heart', 0.7, 0); if (inBar % 2 === 1) tap('brush', 0.8, -0.2); }
     }
     now.beat = (b + 0.5) % s.len;
-    now.next = t + half;
+    now.next += half;
   }
 }
-export const audioState = () => ({ ctx: AC?.state, song: now.song, bpm: now.bpm, beat: now.beat, voices });
+export const audioState = () => ({ ctx: AC?.state, song: now.song, bpm: now.bpm, beat: now.beat, voices: busy, made, talking: !!talking });
+start();

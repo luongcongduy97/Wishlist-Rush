@@ -22,6 +22,7 @@ You are the elf on the last shift. A letter drops in, toy parts roll past on the
 - Every toy you finish is pinned to the workshop wall
 - One last letter, with four different endings
 - A story hiding between the jokes. Read the postmarks.
+- Cosy ASMR sound: crinkling paper, pencil ticks, satin ribbon, a crackling stove and murmured voices. Best with headphones.
 
 A full game takes about 5 minutes. Works with a mouse or a touchscreen.
 
@@ -52,7 +53,7 @@ The same disclosure is in the game's main menu.
 
 ## Credits
 
-A game by luongcongduy97 for the 2026 Christmas Jam. 3D rendering uses three.js (MIT License). Music: "Jingle Bells" (J. L. Pierpont, 1857) and "Silent Night" (F. X. Gruber, 1818), both public domain, arranged and played by the game's own code. Everything else is made in code. No other third-party assets.
+A game by luongcongduy97 for the 2026 Christmas Jam. 3D rendering uses three.js (MIT License). Music: "Jingle Bells" (J. L. Pierpont, 1857), "Silent Night" (F. X. Gruber, 1818) and the Westminster Quarters (1793), all public domain, arranged and played by the game's own code. Everything else is made in code. No other third-party assets.
 
 ---
 
