@@ -342,7 +342,7 @@ function openLetter() {
   showLetter(wish);
   A.play('letter');
   const w = wish;
-  after(0.95, () => { if (wish === w && G.state === 'pick' && !G.got.length) readOut(w); });
+  if (w.voice) after(0.95, () => { if (wish === w && G.state === 'pick' && !G.got.length) A.speak(w.voice, w.text, { sec: 1.2, soft: 0.45 }); });   // people's letters are read in silence, animals say theirs
   belt.since = 2;
   after(0.35, () => {
     G.state = 'pick';
@@ -350,12 +350,6 @@ function openLetter() {
     if (G.wish === 0) hint('Tap the parts on the list');
     else if (G.wish === WISHES.findIndex((x) => x.clue === 'riddle')) hint('Work out what they mean');
   });
-}
-// Somebody murmurs the letter while you read it: the one who wrote it, or Santa once the pictures have fallen off.
-function readOut(w) {
-  if (w.voice) A.speak(w.voice, w.text, { sec: 1.2, soft: 0.45 });
-  else if (w.act === 1) A.speak('santa', w.text, { sec: 4.5, soft: 0.5 });
-  else A.speak('kid', w.text, { age: w.age, sec: 4.5, whisper: true });
 }
 // The parcel is gone: whoever is in the workshop has something to say about it, then the next letter comes.
 function between(w) {
@@ -585,7 +579,6 @@ function santaLetter() {
     A.play('letter');
     A.setMusic('silent', { bpm: 76 });
     showLetter({ santa: true, text: SANTA.text, mark: SANTA.mark, time: 0 });
-    after(0.7, () => A.speak('santa', SANTA.text, { sec: 4.5, whisper: true }));
     after(1.8, () => { G.state = 'santa-ask'; offer(SANTA.ask, askSanta); });
   });
 }

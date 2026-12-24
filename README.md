@@ -27,7 +27,7 @@ node tools/listen.mjs out.wav 25   # record 25 seconds of play and measure the l
 | `src/voice.js` | The murmured voices |
 | `src/baker.js`, `src/worker.js` | Make the sounds in a worker while the game loads |
 | `src/logo.js` | Title lettering |
-| `SOUND.md` | The ASMR research, the sounds and how to change them, in Vietnamese |
+| `SOUND.md` | The sounds, the reasons behind them and how to change them, in Vietnamese |
 | `STORY.md` | The whole plot and its clues, in Vietnamese (spoilers) |
 | `ITCH_PAGE.md`, `itch/` | Text and pictures for the itch.io page |
 

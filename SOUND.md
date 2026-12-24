@@ -1,35 +1,48 @@
 # Âm thanh của Wishlist Rush
 
-Toàn bộ âm thanh được tính bằng code, không có file ghi âm và không dùng AI tạo giọng hay nhạc. Nghe hay nhất bằng tai nghe.
+Toàn bộ âm thanh được tính bằng code, không có file ghi âm và không dùng AI tạo giọng hay nhạc.
 
-## Học được gì về ASMR
+## Vì sao không còn là ASMR
+
+Bản đầu làm theo kiểu ASMR: thì thầm đọc thư, giấy xào xạc, tiếng nhai, tiếng cọ xát sát tai. Nghe khi chơi thật thì **khó chịu**, nên bây giờ:
+
+- **Bỏ hẳn:** thì thầm đọc thư, tiếng nhai bánh, tiếng thở dài, tiếng miệng tí tách trong giọng nói, giấy khi mở thư.
+- **Chỉ còn rất nhỏ:** giấy gói, ruy băng, bút chì, vải cọ xát, bếp lửa, gió, lá cây và tiếng lầm rầm khi nhân vật nói.
+- **Thay vào đó:** tiếng gõ mềm, nốt nhạc và chuông báo cho người chơi biết chuyện gì vừa xảy ra.
+
+Ba chỗ để chỉnh tiếp:
+
+| Muốn | Sửa |
+|---|---|
+| Bớt hoặc bỏ tiếng xào xạc, cọ xát đi kèm tiếng gõ | `RUSTLE` trong `src/foley.js` (0 là bỏ hẳn) |
+| Bớt tiếng nhân vật nói | `MURMUR` trong `src/audio.js` (số càng âm càng nhỏ) |
+| Chỉnh to nhỏ một tiếng cụ thể | số thứ hai của tiếng đó trong `SOUNDS`, `src/foley.js` |
+
+## Những điều vẫn giữ từ nghiên cứu
 
 | Nghiên cứu nói | Game làm |
 |---|---|
-| Cảm giác "râm ran" tăng khi năng lượng quanh 5 kHz **giảm** ([Terashima và cộng sự, 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11444235/)) | Bàn trộn khoét 4 dB ở 5 kHz, và `tests/sound.mjs` báo lỗi nếu có tiếng nào chói ở 3,5–7 kHz |
-| Âm trầm, ấm, tối dễ gây ASMR hơn ([Koumura và cộng sự](https://www.biorxiv.org/content/10.1101/2019.12.28.889907.full.pdf), đọc qua phần trích dẫn của bài trên) | Va chạm mềm, có "thân" 80–200 Hz, ít hài âm cao |
-| Dải rất cao nên **biến động** nhiều chứ không đều đều (bài 2024) | Giấy, bút chì, lửa là hàng trăm hạt nhỏ rời nhau, không phải một lớp xì |
-| Âm trầm, phức tạp, nhịp chậm, nhiều chi tiết hiệu quả; nhạc nền làm nhiều người mất cảm giác ([Barratt và cộng sự, 2017](https://peerj.com/articles/3846)) | Nhạc đổi sang hộp nhạc và piano nỉ, tự lùi lại khi có người nói hoặc có tiếng nhỏ cần nghe |
-| Giấy nhàu là chuỗi xung có năng lượng theo luật lũy thừa ([Houle và Sethna, 1995](https://arxiv.org/abs/cond-mat/9512055)) | `crinkle()`: ít nếp to, rất nhiều nếp nhỏ, đến theo từng đợt |
+| Năng lượng quanh 5 kHz làm tiếng nghe chói ([Terashima và cộng sự, 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11444235/)) | Bàn trộn khoét 4 dB ở 5 kHz, và `tests/sound.mjs` báo lỗi nếu có tiếng nào chói ở 3,5–7 kHz |
 | Tai nhận ra vật liệu nhờ tốc độ tắt dần của âm ([McAdams và cộng sự, 2010](https://mcgill.ca/mpcl/files/mpcl/smc_2010_jasa.pdf)) | `strike()`: mỗi vật liệu có bộ hài âm và thời gian tắt riêng |
-| Ứng dụng di động nên khoảng -18 LUFS ±2, đỉnh dưới -1 dB (khuyến nghị của Sony, [Audiokinetic](https://audiokinetic.com/en/blog/loudness-and-frequency-response-on-popular-smart-phones) đo gần như vậy) | Lúc chơi khoảng -19 LUFS, đỉnh -1,6 dB. Cảnh kết cố ý nhỏ hơn 3 dB |
+| Giấy nhàu là chuỗi xung có năng lượng theo luật lũy thừa ([Houle và Sethna, 1995](https://arxiv.org/abs/cond-mat/9512055)) | `crinkle()`: ít nếp to, rất nhiều nếp nhỏ, nay chỉ còn làm nền |
+| Ứng dụng di động nên khoảng -18 LUFS ±2, đỉnh dưới -1 dB (khuyến nghị của Sony, [Audiokinetic](https://audiokinetic.com/en/blog/loudness-and-frequency-response-on-popular-smart-phones) đo gần như vậy) | Lúc chơi khoảng -21 LUFS, đỉnh -1,7 dB: nhỏ hơn khuyến nghị một chút, vì đã bớt tiếng nền |
 
 ## Nghe thấy gì
 
 - **Đồ chơi:** mỗi món có chất liệu riêng khi nhấc lên, đặt xuống bàn gỗ sồi và khi văng sai rồi nảy: bông, vải, nhựa, vịt cao su, gỗ, thiếc, gốm, cá ướt, giác hút, lò xo, lông vũ, vương miện xoay nhanh dần rồi nằm yên...
-- **Thư:** rút khỏi phong bì, mở hai nếp gấp, vuốt phẳng. Sau đó có người thì thầm đọc thư, không rõ lời, đi từ tai trái sang. Màn 2 thì Santa đọc, vì ông nói tranh rơi mất rồi.
-- **Đánh dấu danh sách:** hai nét bút chì.
-- **Gói quà:** giấy chạy vòng quanh hai tai và miết nếp, ruy băng lụa, thắt nơ có chuông.
+- **Thư:** hai tiếng gõ mềm khi thư đặt xuống bàn. Không ai đọc thư thành tiếng nữa; riêng thư của chó và mèo có một tiếng sủa hoặc một tiếng meo.
+- **Đánh dấu danh sách:** hai chấm bút chì rất khẽ.
+- **Gói quà:** hộp đặt xuống bàn, hai tiếng vỗ mềm cho ruy băng, thắt nơ có chuông. Giấy chỉ còn thoáng qua.
 - **Gửi:** ống khí nén hút lên, miệng ống đồng nuốt gói quà, ảnh được treo lên tường.
-- **Sai:** hai tiếng gỗ trầm, rồi ai đó cắn và nhai bánh quy.
+- **Sai:** hai tiếng gỗ trầm, rồi một tiếng cắn bánh quy nhỏ.
 - **Chuyển động thật:** bước ủng của Santa, dép của bà Ruth, chuông mũ elf, hộp quà nhảy, băng chuyền đều phát ra tiếng đúng lúc và đúng phía.
-- **Không khí:** gió tuyết ngoài kính và bếp lửa lách tách. Sáng tháng Sáu thì bếp im, chỉ còn lá cây và chim. Sự im lặng này là một phần của cú lật truyện.
+- **Không khí:** gió tuyết ngoài kính và bếp lửa lách tách, đều rất khẽ. Sáng tháng Sáu thì bếp im, chỉ còn lá cây và chim. Sự im lặng này là một phần của cú lật truyện.
 - **Đồng hồ:** mỗi màn mở bằng một câu khác của Westminster Quarters.
 - **Phản hồi đúng:** nốt kalimba luôn lấy từ hợp âm nhạc đang chơi, nên làm đúng thì nghe thuận tai.
 
 ## Giọng nói
 
-Không ai nói từ nào có thật. `src/voice.js` mô phỏng thanh quản và khoang miệng, rồi lấy từ câu thoại **nhịp, chỗ ngắt, dấu hỏi, dấu than và tiếng thở dài**, còn nguyên âm và phụ âm thì xáo trộn. Trẻ càng nhỏ giọng càng cao, bà Ruth hơi run, Santa trầm và nhiều hơi. Chó gâu theo số chữ "woof" trong thư, mèo kêu một tiếng rồi gừ gừ.
+Không ai nói từ nào có thật. `src/voice.js` mô phỏng thanh quản và khoang miệng, rồi lấy từ câu thoại **nhịp, chỗ ngắt, dấu hỏi, dấu than và tiếng thở dài**, còn nguyên âm và phụ âm thì xáo trộn. Giọng gần như không có hơi thở để không giống thì thầm, và nhỏ hơn nhạc. Trẻ càng nhỏ giọng càng cao, bà Ruth hơi run, Santa trầm. Chó gâu theo số chữ "woof" trong thư, mèo kêu một tiếng rồi gừ gừ.
 
 ## Chạy thế nào
 

@@ -1,6 +1,6 @@
 // The foley table: every sound in the workshop is worked out here, sample by sample. No recordings.
-// What the ASMR studies ask for (see SOUND.md): close, warm and dark; little around 5 kHz; fine detail that comes in
-// separate grains and not as a steady hiss; and the small differences between two ears that say "right beside you".
+// Warm, soft and round: a knock, a note or a bell says what happened. Rustling, scratching and breath stay far in the
+// background, because in play they turned out to be unpleasant (see SOUND.md). Little around 5 kHz, where sounds turn sharp.
 // Pure number crunching with no Web Audio in it, so it runs in a worker (worker.js) and nothing in the game ever waits for it.
 export const SR = 48000;
 const TAU = Math.PI * 2;
@@ -87,6 +87,7 @@ export function put(c, x, t = 0, gain = 1, az = 0) {
 }
 
 /* ---------- textures ---------- */
+const RUSTLE = 0.18;   // how much is left of everything that rustles or rubs, next to the knock it comes with. 0 = none at all
 // One fold of paper giving way: a click so short that only the sheet's own ring is heard.
 const snap = (body, air) => strike(0.02, [[body * rnd(0.55, 1.5), rnd(0.008, 0.016), 1], [body * rnd(1.6, 2.4), rnd(0.004, 0.008), 0.6], [rnd(7200, 11500), rnd(0.0015, 0.003), 0.5 * air]], rnd(0.05, 0.16));
 /** Paper, wrapping, husks: many small folds. A few are loud and most are faint (a power law), and they come in flurries. */
@@ -96,12 +97,13 @@ function crinkle(c, t0, sec, { rate = 130, body = 1500, air = 1, az = [0, 0], en
   for (let t = 0; t < sec;) {
     if (t >= next) { flurry = R() < 0.45 ? rnd(1.6, 3.2) : rnd(0.12, 0.7); next = t + rnd(0.025, 0.11); }
     t -= Math.log(1 - R()) / (rate * flurry * Math.max(0.03, env(t / sec)));
-    if (t < sec) put(c, pick(pool), t0 + t, gain * Math.min(1.6, 0.17 * (R() + 0.004) ** (-1 / heavy)) * (0.35 + 0.65 * env(t / sec)), mix(az[0], az[1], t / sec) + rnd(-wide, wide));
+    if (t < sec) put(c, pick(pool), t0 + t, RUSTLE * gain * Math.min(1.6, 0.17 * (R() + 0.004) ** (-1 / heavy)) * (0.35 + 0.65 * env(t / sec)), mix(az[0], az[1], t / sec) + rnd(-wide, wide));
   }
   return c;
 }
 /** One surface sliding over another. grain: how many times a second it catches. f: colour, or a function of the time. */
 function rub(c, t0, sec, { f = 1800, q = 0.8, grain = 160, rough = 0.6, az = [0, 0], env = hump, gain = 1, low = 0 } = {}) {
+  gain *= RUSTLE;
   const x = svf(svf(pink(sec), 'bp', f, q), 'lp', 4600, 0.6), g = svf(white(sec), 'lp', grain, 0.6);
   let p = 0;
   for (const v of g) p = Math.max(p, Math.abs(v));
@@ -150,7 +152,7 @@ const wind = (sec, from, to, q = 0.9) => svf(pink(sec), 'bp', (t) => from * (to 
 /* ---------- toy parts: what each one is made of ---------- */
 const TOUCH = {
   plush(c) { rub(c, 0, 0.26, { f: 900, q: 0.6, grain: 90, az: [-0.3, 0.3], gain: 0.7 }); put(c, strike(0.2, [[88, 0.1, 1], [150, 0.07, 0.6]], 7), 0.02, 0.9); crinkle(c, 0.02, 0.22, { rate: 110, body: 620, air: 0.1, gain: 0.35 }); },
-  cloth(c) { rub(c, 0, 0.3, { f: (t) => 1500 - t * 1900, q: 0.6, grain: 120, az: [0.45, -0.35], gain: 1 }); rub(c, 0.13, 0.22, { f: 1100, grain: 80, az: [-0.3, 0.2], gain: 0.6 }); put(c, strike(0.12, [[110, 0.06, 1]], 6), 0.05, 0.5); },
+  cloth(c) { rub(c, 0, 0.3, { f: (t) => 1500 - t * 1900, q: 0.6, grain: 120, az: [0.45, -0.35], gain: 1 }); rub(c, 0.13, 0.22, { f: 1100, grain: 80, az: [-0.3, 0.2], gain: 0.6 }); put(c, strike(0.12, [[110, 0.06, 1], [205, 0.045, 0.6]], 6), 0.02, 1); },
   vinyl(c) { for (const [t, a] of [[0, 1], [0.075, 0.3]]) put(c, strike(0.2, [[near(210), 0.07, 1], [near(365), 0.06, 0.9], [near(790), 0.035, 0.5], [near(1420), 0.018, 0.25]], 0.9), t, a, rnd(-0.2, 0.2)); rub(c, 0.03, 0.12, { f: 1300, grain: 210, gain: 0.25 }); },
   squeak(c) {   // a rubber duck, pressed gently
     const n = 0.17, x = buf(n), f0 = near(760, 0.08), y = svf(white(n), 'bp', 1500, 1.2);
@@ -183,10 +185,11 @@ const TOUCH = {
     put(c, strike(0.12, [[190, 0.05, 1]], 2), 0, 0.5);
   },
   felt(c) { put(c, strike(0.2, [[near(150), 0.09, 1], [near(262), 0.06, 0.7], [near(480), 0.03, 0.2]], 4.5), 0, 1.1); rub(c, 0.02, 0.24, { f: 1000, q: 0.6, grain: 100, az: [0.35, -0.3], gain: 0.6 }); },
-  brush(c) { for (const [t, a] of [[0, -0.6], [0.15, 0.5], [0.29, -0.3]]) rub(c, t, 0.15, { f: 1500, q: 0.7, grain: 260, rough: 0.95, az: [a, -a], gain: 0.8, low: 0.15 }); },
+  brush(c) { put(c, strike(0.14, [[near(170), 0.06, 1], [near(300), 0.04, 0.6]], 5), 0, 0.8); for (const [t, a] of [[0, -0.6], [0.15, 0.5], [0.29, -0.3]]) rub(c, t, 0.15, { f: 1500, q: 0.7, grain: 260, rough: 0.95, az: [a, -a], gain: 0.8, low: 0.15 }); },
   shades(c) { for (const [t, a, s] of [[0, 1, -0.4], [0.105, 0.7, 0.4]]) put(c, strike(0.06, [[near(880), 0.022, 1], [near(1530), 0.016, 0.6], [near(2700), 0.008, 0.3], [240, 0.02, 0.8]], 0.28), near(t), a, s); },
   cup(c) { put(c, strike(0.7, POT(near(1180), 0.5), 0.25), 0, 0.4, -0.35); put(c, strike(0.6, POT(near(1390), 0.4), 0.25), 0.07, 0.3, 0.35); put(c, strike(0.15, [[160, 0.07, 1]], 2), 0, 0.7); for (let i = 0; i < 5; i++) put(c, bubble(near(360, 0.3), 0.09, 0.4), 0.1 + i * 0.07, 0.4, rnd(-0.4, 0.4)); },
 };
+const TOUCH_LUFS = { crown: -27, spring: -27, cloth: -27, brush: -28, feather: -32 };   // the rest: -24.5
 /** Which part is made of what. */
 export const FEEL = { teddy: 'plush', dino: 'vinyl', robot: 'tin', duck: 'squeak', pony: 'wood', cactus: 'pot', toaster: 'toaster', potato: 'thud', fish: 'wet', wheels: 'wheels', rocket: 'rocket', spring: 'spring', tentacles: 'suction', wings: 'feather', cape: 'cloth', crown: 'crown', tophat: 'felt', moustache: 'brush', shades: 'shades', socks: 'cloth', cocoa: 'cup', pillow: 'plush', hug: 'plush' };
 
@@ -206,52 +209,45 @@ export const SOUNDS = {
     put(c, strike(0.08, [[f * 1.5, 0.03, 0.8], [f * 3.4, 0.014, 0.5], [near(2700), 0.006, 0.16]], 0.6), 0.052 + i * 0.003, 0.4, 0.16);
   }],
   hover: [4, -40, 0.08, (c) => { put(c, strike(0.07, [[near(420, 0.1), 0.03, 1], [near(900, 0.1), 0.014, 0.4]], 1.6), 0, 1); }],
-  letter: [3, -24, 1.25, (c) => {   // out of the envelope, one fold, two folds, smoothed flat with the side of a hand
-    rub(c, 0, 0.3, { f: (t) => 1500 + t * 3000, q: 0.7, grain: 230, az: [-0.8, 0.1], gain: 0.6, low: 0.4 });
-    crinkle(c, 0.04, 0.3, { rate: 120, body: 1400, az: [-0.6, 0.2], gain: 0.8 });
-    for (const [t, a] of [[0.33, 0.45], [0.52, -0.4]]) { crinkle(c, t, 0.13, { rate: 420, body: 1050, az: [a, a * 0.5], gain: 1.2, env: (k) => (1 - k) ** 1.5 }); put(c, strike(0.09, [[near(230), 0.04, 1], [near(520), 0.025, 0.6]], 1.2), t, 0.5, a); }
-    rub(c, 0.7, 0.5, { f: (t) => 1500 - 700 * t, q: 0.6, grain: 130, az: [-0.55, 0.75], gain: 0.42, low: 0.6 });
-    crinkle(c, 0.7, 0.45, { rate: 80, body: 1300, az: [-0.4, 0.6], gain: 0.5 });
+  letter: [3, -28, 0.5, (c) => {   // a letter lands on the bench and is opened: two soft taps, no paper noise
+    for (const [t, a, g] of [[0, 0.3, 1], [near(0.19), -0.3, 0.6]]) put(c, strike(0.14, [[near(150), 0.06, 0.8], [near(230), 0.05, 1], [near(520), 0.025, 0.5]], 1.8), t, g, a);
   }],
-  check: [4, -28, 0.36, (c) => { stroke(c, 0, near(0.065, 0.1), [-0.5, -0.42], 0.8); stroke(c, near(0.095, 0.05), near(0.15, 0.1), [-0.42, -0.1], 1, true); }],
+  check: [4, -32, 0.36, (c) => { stroke(c, 0, near(0.065, 0.1), [-0.5, -0.42], 0.8); stroke(c, near(0.095, 0.05), near(0.15, 0.1), [-0.42, -0.1], 1, true); }],
   bench: [4, -23, 0.3, (c) => { put(c, strike(0.28, bench(), 1.5), 0, 1, rnd(-0.1, 0.1)); }],
   tray: [3, -31, 0.25, (c) => { put(c, strike(0.2, WOOD(near(560, 0.06), 0.07), 0.6), 0, 0.8, -0.2); put(c, strike(0.15, WOOD(near(640, 0.06), 0.045), 0.6), near(0.07), 0.35, 0.3); }],
-  ...Object.fromEntries(Object.keys(TOUCH).map((k) => ['t_' + k, [3, k === 'crown' || k === 'spring' ? -27 : -24.5, k === 'spring' || k === 'toaster' ? 1.05 : k === 'crown' || k === 'cup' ? 0.95 : 0.75, TOUCH[k]]])),
+  ...Object.fromEntries(Object.keys(TOUCH).map((k) => ['t_' + k, [3, TOUCH_LUFS[k] ?? -24.5, k === 'spring' || k === 'toaster' ? 1.05 : k === 'crown' || k === 'cup' ? 0.95 : 0.75, TOUCH[k]]])),
   bomp: [2, -23, 0.7, (c, i) => {   // "uh-oh" on two wooden bars
     for (const [t, m] of [[0, 62], [0.17, 58]]) { const f = 440 * 2 ** ((m + i - 69) / 12); put(c, strike(0.5, [[f, 0.34, 1], [f * 3.98, 0.09, 0.3], [f * 9.6, 0.02, 0.04], [near(95), 0.07, 0.5]], 2.6), t, 1, t ? 0.25 : -0.25); }
   }],
-  bite: [4, -22.5, 0.36, (c) => {   // somebody has a cookie
+  bite: [4, -28, 0.36, (c) => {   // somebody has a cookie: one bite, heard from across the room
     crunch(c, 0, 0.1, { rate: 430, f: 1500, dark: 5200, gain: 1 });
     crunch(c, 0.09, 0.2, { rate: 170, f: 1200, dark: 3600, gain: 0.6 });
     put(c, strike(0.16, [[near(105), 0.06, 1], [near(240), 0.04, 0.7]], 2), 0, 0.8);
   }],
-  munch: [5, -30, 0.24, (c) => {   // ...and chews it, mouth closed
-    crunch(c, 0, 0.17, { rate: 130, f: 780, dark: 1500, gain: 1, az: rnd(-0.35, 0.35), env: (k) => hump(k * 0.85 + 0.12) });
-    put(c, shape(svf(brown(0.16), 'lp', 260), hump), 0.02, 0.5);
-  }],
-  poof: [2, -23, 0.95, (c) => {   // a cardboard box springs open, tissue paper inside
+  poof: [2, -25, 0.95, (c) => {   // a cardboard box springs open, tissue paper inside
     put(c, shape(svf(brown(0.4), 'lp', (t) => 420 - 700 * t), (k) => Math.min(1, k * 8) * (1 - k) ** 1.6), 0, 1.6);
     for (const [t, a, g] of [[0, 0, 1], [0.1, -0.5, 0.5], [0.16, 0.5, 0.45], [0.25, 0.1, 0.3]]) put(c, strike(0.18, [[near(165), 0.06, 1], [near(300), 0.05, 0.8], [near(520), 0.03, 0.45], [near(1150), 0.012, 0.16]], 1.5), t, g, a);
     crinkle(c, 0.12, 0.7, { rate: 190, body: 1900, air: 0.7, az: [-0.6, 0.6], gain: 0.7, env: (k) => (1 - k) ** 1.2 });
   }],
-  wrap1: [2, -22.5, 1.0, (c) => {   // the paper goes round, and a thumb runs down the crease
-    crinkle(c, 0, 0.55, { rate: 330, body: 1250, az: [-0.95, 0.95], gain: 1, wide: 0.3 });
+  wrap1: [2, -26, 1.0, (c) => {   // the box is turned over on the bench, and the paper goes round it
+    put(c, strike(0.14, bench(0.5), 2), 0, 0.8, -0.3);
+    crinkle(c, 0, 0.55, { rate: 330, body: 1250, az: [-0.95, 0.95], gain: 0.5, wide: 0.3 });
     rub(c, 0, 0.42, { f: 1300, q: 0.6, grain: 150, az: [-0.9, 0.9], gain: 0.4, low: 0.5 });
     rub(c, 0.5, 0.24, { f: (t) => 1300 + t * 7000, q: 1.5, grain: 420, rough: 0.8, az: [0.7, -0.6], gain: 1.2, env: (k) => k ** 0.7 * (1 - k) ** 0.25 });
-    put(c, strike(0.14, bench(0.5), 2), 0.74, 0.5, -0.4);
   }],
-  wrap2: [2, -24, 0.85, (c) => {   // satin ribbon, twice round, and one curl off a scissor blade
+  wrap2: [2, -27, 0.85, (c) => {   // satin ribbon, twice round
+    for (const [t, a] of [[0, -0.3], [0.24, 0.3]]) put(c, strike(0.14, [[near(150), 0.06, 1], [near(290), 0.04, 0.6]], 4), t, 0.7, a);
     rub(c, 0, 0.3, { f: (t) => 750 + t * 1900, q: 0.9, grain: 420, rough: 0.5, az: [-0.85, 0.7], gain: 1 });
     rub(c, 0.24, 0.26, { f: (t) => 850 + t * 2200, q: 0.9, grain: 420, rough: 0.5, az: [0.85, -0.6], gain: 1 });
     rub(c, 0.52, 0.2, { f: (t) => 1200 + t * 6500, q: 2.2, grain: 700, rough: 0.7, az: [-0.2, 0.75], gain: 1.1, env: (k) => k ** 1.3 * (1 - k) ** 0.3 });
   }],
-  wrap3: [2, -24, 0.95, (c) => {   // the bow is pulled tight, and there is a bell on it
+  wrap3: [2, -25, 0.95, (c) => {   // the bow is pulled tight, and there is a bell on it
     rub(c, 0, 0.17, { f: (t) => 1000 + t * 7000, q: 1.2, grain: 260, rough: 0.7, az: [-0.6, -0.1], gain: 1.2, env: (k) => k * (1 - k) ** 0.3 * 1.6 });
     rub(c, 0.03, 0.17, { f: (t) => 1100 + t * 7000, q: 1.2, grain: 260, rough: 0.7, az: [0.6, 0.1], gain: 1.2, env: (k) => k * (1 - k) ** 0.3 * 1.6 });
     put(c, strike(0.14, [[130, 0.06, 1], [280, 0.04, 0.6]], 3), 0.19, 0.9);
     for (const [t, a, g] of [[0.2, -0.3, 0.32], [0.29, 0.35, 0.24], [0.41, 0, 0.13]]) put(c, jingle(1900, 0.5), t, g, a);
   }],
-  launch: [2, -23, 0.9, (c) => {   // a soft pneumatic post: the breath in, then up the pipe
+  launch: [2, -26, 0.9, (c) => {   // a soft pneumatic post: the breath in, then up the pipe
     put(c, strike(0.2, [[92, 0.1, 1], [180, 0.07, 0.6]], 5), 0, 1);
     const x = wind(0.62, 260, 1250, 1.1), y = wind(0.62, 180, 620, 3);
     shape(x, (k) => Math.min(1, k * 4) * (1 - k) ** 0.7); shape(y, (k) => hump(k));
@@ -284,23 +280,22 @@ export const SOUNDS = {
     put(c, shape(svf(svf(x, 'bp', f, 7), 'lp', 1400), (k) => hump(k) ** 1.5), 0.1, 2.2, rnd(-0.4, 0.4));
     for (let i = 0; i < 3; i++) put(c, jingle(rnd(1700, 2500), 0.24), 0.02 + i * rnd(0.03, 0.07), 0.035, rnd(-0.5, 0.5));
   }],
-  slipper: [4, -30, 0.36, (c) => { put(c, strike(0.15, [[near(96), 0.07, 1], [near(190), 0.05, 0.5]], 7), 0.04, 1); rub(c, 0, 0.26, { f: 900, q: 0.6, grain: 110, az: [-0.25, 0.25], gain: 0.8 }); }],
+  slipper: [4, -32, 0.36, (c) => { put(c, strike(0.15, [[near(96), 0.07, 1], [near(190), 0.05, 0.5]], 7), 0.04, 1); rub(c, 0, 0.26, { f: 900, q: 0.6, grain: 110, az: [-0.25, 0.25], gain: 0.8 }); }],
   hop: [3, -32, 0.45, (c) => { put(c, strike(0.15, [[near(140), 0.06, 1], [near(310), 0.035, 0.5]], 3), 0, 1); for (const [t, g] of [[0.01, 0.12], [0.08, 0.07]]) put(c, jingle(near(2300), 0.34), t, g, rnd(-0.4, 0.4)); }],
   parcel: [4, -33, 0.18, (c) => { put(c, strike(0.15, [[near(180, 0.1), 0.05, 1], [near(330, 0.1), 0.04, 0.7], [near(610, 0.1), 0.02, 0.3]], 1.8), 0, 1); }],
-  tear: [2, -23.5, 1.1, (c) => {   // off comes the wrapping
+  tear: [2, -35, 1.1, (c) => {   // off comes the wrapping, under the music that goes with it
     for (const [t, d, a, b] of [[0, 0.36, -0.8, 0.5], [0.4, 0.42, 0.8, -0.5]]) { crinkle(c, t, d, { rate: 700, body: 1350, air: 0.6, az: [a, b], gain: 1, heavy: 1.8, env: (k) => k ** 0.5 * (1 - k) ** 0.3 }); rub(c, t, d, { f: (u) => 1000 + u * 1800, q: 0.9, grain: 90, rough: 0.9, az: [a, b], gain: 0.5, env: (k) => k ** 0.5 * (1 - k) ** 0.3, low: 0.3 }); }
     crinkle(c, 0.75, 0.32, { rate: 120, body: 1200, gain: 0.7, az: [-0.4, 0.4] });
   }],
-  paper: [3, -26, 0.75, (c) => { rub(c, 0, 0.24, { f: (t) => 1300 + 3200 * t, q: 0.7, grain: 210, az: [0.7, -0.5], gain: 1, low: 0.4 }); crinkle(c, 0.03, 0.5, { rate: 100, body: 1350, az: [0.5, -0.5], gain: 0.8 }); put(c, shape(svf(pink(0.12), 'bp', 620, 0.8), hump), 0.2, 0.8, -0.3); }],
-  hat: [1, -27, 1.1, (c) => { rub(c, 0, 0.42, { f: (t) => 1000 - 500 * t, q: 0.6, grain: 120, az: [0.4, -0.4], gain: 1.1, low: 0.4 }); rub(c, 0.46, 0.3, { f: 800, q: 0.6, grain: 90, az: [-0.3, 0.3], gain: 0.7 }); for (const [t, g] of [[0.12, 0.2], [0.27, 0.13], [0.5, 0.2], [0.6, 0.1]]) put(c, jingle(near(2050, 0.05), 0.55), t, g, rnd(-0.4, 0.4)); }],
-  blind: [1, -25, 2.5, (c) => {   // the cord runs over its wheel, the cloth rolls up, and the end of it flaps
+  paper: [3, -38, 0.75, (c) => { rub(c, 0, 0.24, { f: (t) => 1300 + 3200 * t, q: 0.7, grain: 210, az: [0.7, -0.5], gain: 1, low: 0.4 }); crinkle(c, 0.03, 0.5, { rate: 100, body: 1350, az: [0.5, -0.5], gain: 0.8 }); put(c, shape(svf(pink(0.12), 'bp', 620, 0.8), hump), 0.2, 0.8, -0.3); }],
+  hat: [1, -30, 1.1, (c) => { rub(c, 0, 0.42, { f: (t) => 1000 - 500 * t, q: 0.6, grain: 120, az: [0.4, -0.4], gain: 1.1, low: 0.4 }); rub(c, 0.46, 0.3, { f: 800, q: 0.6, grain: 90, az: [-0.3, 0.3], gain: 0.7 }); for (const [t, g] of [[0.12, 0.2], [0.27, 0.13], [0.5, 0.2], [0.6, 0.1]]) put(c, jingle(near(2050, 0.05), 0.55), t, g, rnd(-0.4, 0.4)); }],
+  blind: [1, -29, 2.5, (c) => {   // the cord runs over its wheel, the cloth rolls up, and the end of it flaps
     for (let i = 0; i < 26; i++) { const t = 0.05 + 2 * (1 - (1 - i / 26) ** 0.72); put(c, strike(0.07, [...WOOD(near(760, 0.06), 0.03), [near(210), 0.03, 0.5]], 0.45), t, 0.55 * rnd(0.7, 1), -0.35 + 0.02 * i); }
     rub(c, 0, 2.1, { f: (t) => 520 + 330 * t, q: 0.6, grain: 16, rough: 0.8, az: [-0.4, 0.4], gain: 0.5, low: 0.5 });
     for (const [t, g] of [[2.08, 1], [2.2, 0.55], [2.3, 0.3]]) put(c, shape(svf(pink(0.09), 'bp', 700, 0.7), (k) => (1 - k) ** 2 * Math.min(1, k * 10)), t, 2 * g, 0.3);
   }],
-  sigh: [1, -31, 1.2, (c) => { put(c, shape(svf(pink(1.1), 'bp', (t) => 900 - 480 * t, 0.9), (k) => Math.min(1, k * 5) * (1 - k) ** 1.4), 0, 1); }],
   // the room itself
-  ember: [10, -36, 0.16, (c, i) => {   // the stove round the corner: single sparks, some of them with a log behind
+  ember: [10, -46, 0.16, (c, i) => {   // the stove round the corner: single sparks, some of them with a log behind
     const a = rnd(-0.5, 0.5);
     for (let k = 0, t = 0; k < 1 + (i % 4); k++, t += rnd(0.004, 0.035)) put(c, strike(0.03, [[rnd(700, 1900), rnd(0.004, 0.01), 1], [rnd(2100, 3400), 0.004, 0.6], [rnd(7000, 10000), 0.0015, 0.3]], 0.1), t, rnd(0.3, 1), a);
     if (i % 3 === 0) put(c, strike(0.14, [[near(150, 0.2), 0.06, 1], [near(290, 0.2), 0.04, 0.6]], 1.4), 0, 0.9, a);
@@ -317,8 +312,8 @@ export const SOUNDS = {
     }
     if (i % 3 === 0) for (let k = 0; k < 6; k++) { const x = buf(0.028); let p = 0; for (let j = 0; j < x.length; j++) { const u = j / x.length; p += (base * (1.75 - 0.35 * u)) / SR; x[j] = Math.sin(TAU * p) * hump(u); } put(c, x, Math.min(1.24, t + k * 0.036), 0.22, away); }
   }],
-  night: [1, -45, 13, (c) => { for (const [s, k] of [['l', 0], ['r', 2]]) air(c[s], (t) => 210 + 90 * Math.sin((TAU * t * 2) / 11 + k) + 50 * Math.sin((TAU * t * 3) / 11), 0.75, 90); loop(c, 2); }],   // snow wind behind the glass, a stove breathing
-  day: [1, -46, 11, (c) => { for (const [s, k] of [['l', 0], ['r', 1.4]]) { air(c[s], (t) => 700 + 260 * Math.sin((TAU * t * 2) / 9 + k), 1, 40); const x = svf(pink(11), 'bp', 2300, 0.5); for (let i = 0; i < x.length; i++) { const t = i / SR; c[s][i] += x[i] * 0.45 * Math.max(0, Math.sin((TAU * t) / 9 + k) * 0.5 + 0.35 * Math.sin((TAU * t * 5) / 9)) ** 1.5; } } loop(c, 2); }],   // a June morning with leaves in it
+  night: [1, -53, 13, (c) => { for (const [s, k] of [['l', 0], ['r', 2]]) air(c[s], (t) => 210 + 90 * Math.sin((TAU * t * 2) / 11 + k) + 50 * Math.sin((TAU * t * 3) / 11), 0.75, 90); loop(c, 2); }],   // snow wind behind the glass, a stove breathing
+  day: [1, -52, 11, (c) => { for (const [s, k] of [['l', 0], ['r', 1.4]]) { air(c[s], (t) => 700 + 260 * Math.sin((TAU * t * 2) / 9 + k), 1, 40); const x = svf(pink(11), 'bp', 2300, 0.5); for (let i = 0; i < x.length; i++) { const t = i / SR; c[s][i] += x[i] * 0.45 * Math.max(0, Math.sin((TAU * t) / 9 + k) * 0.5 + 0.35 * Math.sin((TAU * t * 5) / 9)) ** 1.5; } } loop(c, 2); }],   // a June morning with leaves in it
   belt: [1, -38, 1.8, (c) => {   // one turn of four slats. Played faster when the belt runs faster
     for (let i = 0; i < 4; i++) { put(c, strike(0.12, [...WOOD(near(390, 0.05), 0.04, 0.7), [near(120), 0.06, 1]], 1.3), 0.03 + i * 0.45, rnd(0.7, 1), rnd(-0.6, 0.6)); put(c, strike(0.08, WOOD(near(520, 0.05), 0.03), 1), 0.12 + i * 0.45, 0.25, rnd(-0.6, 0.6)); }
     for (const s of ['l', 'r']) { const x = svf(svf(brown(1.8), 'lp', 260), 'hp', 80), n = x.length; for (let i = 0; i < n; i++) { const k = Math.min(1, i / 6000, (n - i) / 6000); c[s][i] += x[i] * 0.2 * k; } }
@@ -368,7 +363,7 @@ export const NOTES = {
   }],
   chime: [span(55, 79, 8), -24, 3.6, (c, m) => { const f = hz(m); put(c, strike(3.6, [[f, 3.4, 1], [f * 1.0012, 3, 0.7], [f * 0.5, 2.6, 0.22], [f * 2.76, 1.3, 0.26], [f * 5.4, 0.4, 0.06], [near(130), 0.1, 0.3]], 1.8)); }],   // the clock on the wall
   sleigh: [[0, 1, 2], -34, 0.3, (c) => { for (let i = 0; i < 9; i++) put(c, jingle(rnd(2300, 3300), rnd(0.12, 0.24)), 0.004 + R() ** 1.4 * 0.05, rnd(0.3, 1)); }],
-  brush: [[0, 1, 2], -31, 0.2, (c) => { rub(c, 0, 0.16, { f: 1300, q: 0.6, grain: 300, rough: 0.7, gain: 1, env: (k) => Math.min(1, k * 14) * (1 - k) ** 1.8 }); }],
+  brush: [[0, 1, 2], -39, 0.2, (c) => { rub(c, 0, 0.16, { f: 1300, q: 0.6, grain: 300, rough: 0.7, gain: 1, env: (k) => Math.min(1, k * 14) * (1 - k) ** 1.8 }); }],
   heart: [[0, 1], -26, 0.22, (c) => { put(c, strike(0.2, [[near(54), 0.13, 1], [near(98), 0.06, 0.4]], 6)); }],
 };
 

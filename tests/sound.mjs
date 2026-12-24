@@ -18,7 +18,7 @@ for (const [name, i, make] of everything()) {
   const want = (SOUNDS[name] ?? NOTES[name])[1], got = loudness(c);
   if (got > want + 0.6 || got < want - 8 || Math.max(...all.map(top)) > 0.46) loud.push(`${id} ${got.toFixed(1)}/${want}`);
   if (!['night', 'day', 'belt'].includes(name) && all.some((x) => Math.abs(x.at(-1)) > 0.002)) edges.push(id);   // would click when it stops
-  // how much of it sits between 3.5 and 7 kHz, where ASMR listeners say it stops being pleasant
+  // how much of it sits between 3.5 and 7 kHz, where sounds turn sharp
   const band = svf(svf(svf(svf(c.l.slice(), 'hp', 3500), 'hp', 3500), 'lp', 7000), 'lp', 7000), share = 10 * Math.log10(power(band) / power(c.l));
   if (share > -7 && name !== 'sleigh') sharp.push(`${id} ${share.toFixed(0)}dB`);
 }
@@ -31,15 +31,15 @@ check('every toy part has a feel', PART_IDS.every((p) => FEEL[p] && SOUNDS['t_' 
 
 // every line of the game, spoken by whoever says it, in the time its bubble is up
 const lines = [], sec = (s) => Math.min(4, Math.max(1.5, 1.15 + s.length * 0.043)), adult = (w) => (w === 'Santa' || w === 'Harold' ? 'santa' : 'old');
-for (const w of WISHES) { const kind = w.voice || (w.age > 60 ? 'old' : 'kid'); lines.push([kind, w.yes, 1.45, w.age], [kind, w.text, 4.5, w.age, true], ...w.then.map(([who, s, t]) => [adult(who), s, t ?? sec(s)])); }
+for (const w of WISHES) { const kind = w.voice || (w.age > 60 ? 'old' : 'kid'); lines.push([kind, w.yes, 1.45, w.age], ...(w.voice ? [[kind, w.text, 1.2, w.age]] : []), ...w.then.map(([who, s, t]) => [adult(who), s, t ?? sec(s)])); }
 for (const s of [...Object.values(WRONG).flat(), ...LATE]) lines.push(['kid', s, 2, 7]);
 for (const s of [...SANTA.asked, SANTA.after, ...Object.values(SANTA.yes)]) lines.push(['santa', s, 2.4]);
 for (const s of [STORY.here, STORY.ask, STORY.promise, SANTA.ask]) lines.push(['elf', s, 1.5]);
 for (const [who, s, t] of [...STORY.wall, STORY.name, STORY.found, STORY.snow, STORY.noSnow, ...STORY.june, ...Object.values(STORY.gift).flat(), ...STORY.thanks, ...STORY.again, ...STORY.asked]) lines.push([adult(who), s, t ?? sec(s)]);
 const mute = [], long = [], t1 = performance.now();
 let slowest = 0;
-lines.forEach(([kind, text, s, age, whisper], i) => {
-  const t = performance.now(), x = speak({ kind, text, sec: s, age, whisper, n: i + 1 });
+lines.forEach(([kind, text, s, age], i) => {
+  const t = performance.now(), x = speak({ kind, text, sec: s, age, n: i + 1 });
   slowest = Math.max(slowest, performance.now() - t);
   if (!sane(x) || top(x) < 0.01) mute.push(text);
   if (x.length / SR > s + 0.5 && !['dog', 'cat'].includes(kind)) long.push(`${text} ${(x.length / SR).toFixed(1)}s/${s}`);

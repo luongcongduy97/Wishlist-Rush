@@ -22,7 +22,7 @@ You are the elf on the last shift. A letter drops in, toy parts roll past on the
 - Every toy you finish is pinned to the workshop wall
 - One last letter, with four different endings
 - A story hiding between the jokes. Read the postmarks.
-- Cosy ASMR sound: crinkling paper, pencil ticks, satin ribbon, a crackling stove and murmured voices. Best with headphones.
+- Cosy sound: a music box and a felt piano, a thumb piano that plays along when you get it right, and toy parts that knock, squeak and boing.
 
 A full game takes about 5 minutes. Works with a mouse or a touchscreen.
 

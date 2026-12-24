@@ -1,7 +1,7 @@
-// Nobody in the workshop says a real word. They murmur: the rhythm, the pauses, the questions and the sighs are those of the
+// Nobody in the workshop says a real word. They murmur: the rhythm, the pauses and the questions are those of the
 // line on screen, the words are not. It is a small model of a throat (a soft pulse of air, some breath, and a mouth that
-// changes shape between vowels), spoken close and low, so it can be understood without being read aloud.
-import { SR, R, rnd, seed, buf, white, svf, strike, put } from './foley.js';
+// changes shape between vowels), spoken low and with very little breath, so that it never sounds like whispering.
+import { SR, R, rnd, seed, buf, white, svf } from './foley.js';
 const TAU = Math.PI * 2, pick = (a) => a[(R() * a.length) | 0], clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // the first three resonances of a grown man's mouth, in Hz
@@ -10,10 +10,10 @@ const VOWEL = { i: [290, 2200, 2900], I: [400, 1950, 2550], e: [520, 1800, 2480]
 const HEARD = { a: ['a', 'A', 'e'], e: ['e', 'I', 'er'], i: ['I', 'i', 'e'], o: ['o', 'O', 'A'], u: ['u', 'O', 'er'], y: ['i', 'I'] };
 // pitch in Hz, how far it swings (semitones), size of the mouth (1 = a grown man), breath, syllables a second, trembling
 const WHO = {
-  santa: { f0: 104, swing: 3.2, mouth: 0.95, breath: 0.32, pace: 4.1, shake: 0.06, tilt: 2200 },
-  old: { f0: 188, swing: 3.4, mouth: 1.13, breath: 0.42, pace: 4.5, shake: 0.22, tilt: 2700 },
-  elf: { f0: 214, swing: 3.4, mouth: 1.15, breath: 0.46, pace: 4.8, shake: 0.05, tilt: 2900 },
-  kid: { f0: 300, swing: 4.6, mouth: 1.3, breath: 0.42, pace: 5.3, shake: 0.05, tilt: 3100 },
+  santa: { f0: 104, swing: 3.2, mouth: 0.95, breath: 0.07, pace: 4.1, shake: 0.06, tilt: 2200 },
+  old: { f0: 188, swing: 3.4, mouth: 1.13, breath: 0.09, pace: 4.5, shake: 0.22, tilt: 2700 },
+  elf: { f0: 214, swing: 3.4, mouth: 1.15, breath: 0.09, pace: 4.8, shake: 0.05, tilt: 2900 },
+  kid: { f0: 300, swing: 4.6, mouth: 1.3, breath: 0.09, pace: 5.3, shake: 0.05, tilt: 3100 },
 };
 
 /** Break a line into syllables: { v: vowel, c: how it starts, end: how it closes, len, pitch, loud } and { rest: seconds }. */
@@ -21,7 +21,7 @@ function murmur(text, w) {
   const out = [], words = text.toLowerCase().replace(/[*~“”"()]/g, '').match(/[a-z0-9'’,-]+|\.{3}|[.!?…:]/g) ?? [];
   const asks = /\?/.test(text), calls = /!/.test(text);
   words.forEach((word, n) => {
-    if (word === '...' || word === '…') return out.push({ rest: n ? 0.34 : 0.3, sigh: !n });
+    if (word === '...' || word === '…') return out.push({ rest: n ? 0.34 : 0.3 });
     if (/^[.!?:]$/.test(word)) return n < words.length - 1 && out.push({ rest: 0.24 });
     const groups = word.replace(/e(?=[,]?$)/, (m, at) => (/[aeiouy]/.test(word.slice(0, at)) ? '' : m)).match(/[^aeiouy]*[aeiouy]+/g) ?? [word + 'e'];
     groups.slice(0, 4).forEach((g, i) => {
@@ -92,7 +92,7 @@ function throat(t, sec, { mouth = 1, tilt = 2200, open = 0.62, shake = 0.05, rou
   return out;
 }
 
-function talk(kind, text, { age = 6, sec = 3, whisper = false } = {}) {
+function talk(kind, text, { age = 6, sec = 3 } = {}) {
   const w = { ...WHO[kind] };
   if (kind === 'kid') { const k = clamp((age - 4) / 8, 0, 1); w.f0 = 325 - 75 * k; w.mouth = 1.36 - 0.14 * k; }
   let parts = murmur(text, w);
@@ -101,35 +101,31 @@ function talk(kind, text, { age = 6, sec = 3, whisper = false } = {}) {
   w.pace *= clamp(long() / sec, 1, 1.35);
   while (long() > sec && parts.filter((s) => s.v).length > 3) { const i = parts.findLastIndex((s, j) => s.v && j < parts.length - 1); parts.splice(i < 0 ? parts.length - 1 : i, 1); }
   while (parts.length && parts.at(-1).rest) parts.pop();
-  const total = Math.min(sec + 0.4, long() + 0.35), t = tracks(total), clicks = [];
+  const total = Math.min(sec + 0.4, long() + 0.35), t = tracks(total);
   fill(t.f0, 0, total, w.f0); fill(t.hissAt, 0, total, 5600);
   let at = 0.05, prev = VOWEL.er;
   fill(t.f1, 0, total, prev[0]); fill(t.f2, 0, total, prev[1]); fill(t.f3, 0, total, prev[2]);
   for (const s of parts) {
-    if (s.rest) { if (s.sigh) fill(t.breath, at, at + s.rest * 0.8, (k) => 0.5 * Math.sin(Math.PI * k)); fill(t.f0, at, total, w.f0); at += s.rest; continue; }
+    if (s.rest) { fill(t.f0, at, total, w.f0); at += s.rest; continue; }
     const d = (s.len / w.pace) * rnd(0.92, 1.1), v = VOWEL[s.v].map((f) => f * rnd(0.95, 1.05)), on = { '': 0.012, h: 0.045, n: 0.055, l: 0.05, s: 0.075, d: 0.04, t: 0.055 }[s.c], off = s.end ? 0.05 : 0.018, a = at + on, b = at + d - off;
     const pitch = (k) => w.f0 * 2 ** ((s.pitch + (s.fall ? s.fall * k * k : 0.6 * Math.sin(Math.PI * k) - 0.5 * k)) / 12);
     fill(t.f0, at, at + d, pitch); fill(t.f0, at + d, total, pitch(1));
     const from = s.c === 'l' ? [330, 1050, 2200] : s.c === 'n' ? [280, 1250, 2200] : s.c === 's' || s.c === 't' || s.c === 'd' ? [340, 1650, 2550] : v;
     [t.f1, t.f2, t.f3].forEach((x, k) => { fill(x, at, a, from[k]); fill(x, a, total, v[k]); });
     fill(t.voice, a, b, (k) => s.loud * (1 - 0.28 * k)); fill(t.breath, a, b, w.breath * s.loud);
-    if (s.c === 'h') fill(t.breath, at, a, 0.75 * s.loud);
+    if (s.c === 'h') fill(t.breath, at, a, 0.22 * s.loud);
     if (s.c === 'n') { fill(t.voice, at, a, 0.5 * s.loud); fill(t.nose, at, a, 1); }
     if (s.c === 'l') fill(t.voice, at, a, 0.62 * s.loud);
-    if (s.c === 's') { fill(t.hiss, at, a - 0.008, 0.5); fill(t.hissAt, at, a, rnd(3000, 3700)); }
+    if (s.c === 's') { fill(t.hiss, at, a - 0.008, 0.16); fill(t.hissAt, at, a, rnd(3000, 3700)); }
     if (s.c === 'd') fill(t.voice, at, a - 0.014, 0.16);
-    if (s.c === 't' || s.c === 'd') { fill(t.hiss, a - 0.014, a, s.c === 't' ? 1.2 : 0.6); fill(t.hissAt, a - 0.02, a, rnd(1500, 2800)); if (s.c === 't') fill(t.breath, a, a + 0.03, 0.8 * s.loud); clicks.push([a - 0.012, s.c === 't' ? 0.05 : 0.03]); }
+    if (s.c === 't' || s.c === 'd') { fill(t.hiss, a - 0.014, a, s.c === 't' ? 0.5 : 0.3); fill(t.hissAt, a - 0.02, a, rnd(1500, 2800)); }
     if (s.end === 'n') { fill(t.voice, b, at + d, 0.42 * s.loud); fill(t.nose, b, at + d, 1); fill(t.f1, b, at + d, 280); }
-    if (s.end === 's') { fill(t.hiss, b, at + d, 0.32); fill(t.hissAt, b, at + d, 3300); }
+    if (s.end === 's') { fill(t.hiss, b, at + d, 0.1); fill(t.hissAt, b, at + d, 3300); }
     at += d;
   }
   for (const k of ['f1', 'f2', 'f3']) smooth(t[k], 0.017);
   smooth(t.f0, 0.022); smooth(t.voice, 0.007, 0.016); smooth(t.breath, 0.012, 0.022); smooth(t.hiss, 0.006, 0.012); smooth(t.nose, 0.008); smooth(t.hissAt, 0.01);
-  if (whisper) for (let i = 0; i < t.voice.length; i++) { t.breath[i] = Math.max(t.breath[i], t.voice[i]) * 1.5; t.voice[i] = 0; t.hiss[i] *= 0.7; t.f1[i] = t.f1[i] * 1.1 + 70; }
-  const x = throat(t, total, w), c = { l: x, r: null };
-  // the small wet sounds of a mouth right next to a microphone
-  for (const [when, g] of clicks) if (R() < 0.6) put(c, strike(0.015, [[rnd(1200, 1900), 0.004, 1], [rnd(2400, 3400), 0.0025, 0.5]], 0.2), when, g * 0.5);
-  return x;
+  return throat(t, total, w);
 }
 
 /* ---------- the animals ---------- */
@@ -164,19 +160,19 @@ function cat(text, cross) {
   for (let i = Math.round(0.66 * SR), p = 0; i < x.length; i++) {
     const s = i / SR - 0.66, k = s / (sec - 0.66), out = s % 0.86 < 0.46;
     p += (out ? 26 : 23.5) / SR;
-    x[i] += (y[i] * 2.2 + z[i] * 0.4) * m * Math.max(0, 1 - (p % 1) * 2.6) ** 1.5 * (out ? 1 : 0.7) * Math.min(1, s * 6, (1 - k) * 5) * Math.min(1, Math.abs(((s % 0.86) - 0.46)) * 14 + 0.15);
+    x[i] += (y[i] * 1.1 + z[i] * 0.1) * m * Math.max(0, 1 - (p % 1) * 2.6) ** 1.5 * (out ? 1 : 0.7) * Math.min(1, s * 6, (1 - k) * 5) * Math.min(1, Math.abs(((s % 0.86) - 0.46)) * 14 + 0.15);
   }
   return x;
 }
 
-/** A line of murmuring. sec: how long it may take. whisper: no voice in it, only breath. Returns one channel of samples. */
-export function speak({ kind, text, age, sec, whisper, n = 1 }) {
+/** A line of murmuring. sec: how long it may take. Returns one channel of samples. */
+export function speak({ kind, text, age, sec, n = 1 }) {
   seed(n * 2654435761);
-  const x = kind === 'dog' ? dog(text) : kind === 'cat' ? cat(text, sec < 1.3) : talk(kind, text, { age, sec, whisper });
-  // a microphone this close adds warmth; the top is taken off so that no "s" can sting
+  const x = kind === 'dog' ? dog(text) : kind === 'cat' ? cat(text, sec < 1.3) : talk(kind, text, { age, sec });
+  // a little warmth; the top is taken off so that no "s" can sting
   const low = svf(x.slice(), 'lp', 210, 0.6);
-  for (let i = 0; i < x.length; i++) x[i] += low[i] * 0.45;
-  svf(x, 'lp', whisper ? 5200 : 6800, 0.6);
+  for (let i = 0; i < x.length; i++) x[i] += low[i] * 0.25;
+  svf(x, 'lp', 4800, 0.6);
   return svf(x, 'hp', 60, 0.7);
 }
 /** One held "ooh" of the choir that hums under the quiet scenes. */
