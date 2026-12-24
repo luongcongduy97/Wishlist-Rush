@@ -579,7 +579,7 @@ function guide() {
 }
 
 /* ---------- loop ---------- */
-let last = 0, slow = 0, frames = 0;
+let last = 0, slow = 0, frames = 0, crawl = 0, crawled = 0;
 function step(dt) {
   now += dt;
   runJobs();
@@ -600,6 +600,11 @@ function frame(ms) {
   guide();
   A.musicTick();
   S.render();
+  if (!document.hidden && raw < 1.5 && (window.__wr?.speed ?? 1) > 0) {   // (a game held still for a photo stays sharp)
+    // under 10 frames a second the game clock cannot keep up: go straight to half resolution (not for a one-off stall)
+    if (raw > 0.1) { crawl += raw; crawled++; } else crawl = crawled = 0;
+    if (crawl > 1.5 && crawled >= 6 && S.view.pr > 0.5) { S.setPixelRatio(0.5); crawl = crawled = 0; fit(); }
+  }
   if (raw < 0.25 && !document.hidden && ++frames > 30) {   // drop resolution on slow machines, never below 0.75x
     slow = slow * 0.95 + raw * 0.05;
     if (slow > 0.026 && S.view.pr > 0.75) { S.setPixelRatio(Math.max(0.75, S.view.pr - 0.25)); slow = 0.016; frames = 0; fit(); }

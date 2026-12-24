@@ -9,7 +9,7 @@ async function open(width, height, scale) {
   await page.goto(new URL('../dist/web/index.html?test', import.meta.url).href);
   await page.waitForSelector('#title:not([hidden])', { timeout: 60000 });
   await page.addScriptTag({ path: 'tests/bot.js' });
-  await page.evaluate(() => { __wr.S.setPixelRatio(devicePixelRatio); });
+  await page.evaluate(() => { __wr.speed = 0; __wr.S.setPixelRatio(devicePixelRatio); });
   return page;
 }
 async function cover() {

@@ -13,7 +13,10 @@ node tools/shots.mjs   # itch.io cover and screenshots
 |---|---|
 | `src/wishes.js` | Letters, jokes, difficulty (belt speed, time, clues) |
 | `src/parts.js` | Toy parts and how they fit together |
-| `src/scene.js` | Workshop, belt, elf, Santa, camera |
+| `src/people.js` | Elf and Santa |
+| `src/room.js` | Workshop, window, belt, bench, presents, gift box |
+| `src/kit.js` | Modelling toolkit: shapes, vertex paint, baked shading, materials |
+| `src/scene.js` | Camera, lights and animation |
 | `src/main.js` | Rules, screens, input |
 | `src/audio.js` | Synthesised sounds, voices and music |
 | `src/logo.js` | Title lettering |
