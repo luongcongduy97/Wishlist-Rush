@@ -8,7 +8,7 @@ Wishlist Rush
 
 ## Short description
 
-Read the wishlist. Build the toy. Regret nothing. A 4-minute Christmas rush about silly wishes, and the one person nobody asks.
+Read the wishlist. Build the toy. Regret nothing. A 5-minute Christmas rush about silly wishes, and the one person nobody asks.
 
 ## Description
 
@@ -21,8 +21,11 @@ You are the elf on the last shift. A letter drops in, toy parts roll past on the
 - A belt and a Jingle Bells that both keep speeding up
 - Every toy you finish is pinned to the workshop wall
 - One last letter, with four different endings
+- A story hiding between the jokes. Read the postmarks.
 
-A full game takes about 3 to 4 minutes. Works with a mouse or a touchscreen.
+A full game takes about 5 minutes. Works with a mouse or a touchscreen.
+
+Content note: the ending gently touches on memory loss in an older family member.
 
 ## How to play
 
@@ -41,8 +44,8 @@ The wishlist is the whole game. Every round is one letter, and reading it well i
 
 This game was made with a generative AI assistant.
 
-- **By the author:** the concept, the rules, the theme, the ending, the creative direction and an earlier 3D project whose techniques were reused.
-- **By AI, following that direction:** the program code, the letters and jokes, the code that draws the 3D models and lettering, the sound effects, the music arrangements and the text of this page.
+- **By the author:** the concept, the rules, the theme, the original ending, the creative direction and an earlier 3D project whose techniques were reused.
+- **By AI, following that direction:** the program code, the letters and jokes, the story told around them, the code that draws the 3D models and lettering, the sound effects, the music arrangements and the text of this page.
 - No AI runs inside the game, and no AI image, voice or music generators were used.
 
 The same disclosure is in the game's main menu.

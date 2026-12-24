@@ -20,6 +20,7 @@
 <div id="letter-zone">
   <article id="letter" class="letter">
     <div id="timer" hidden><i id="time"></i></div>
+    <div id="l-mark" class="mark" aria-hidden="true"></div>
     <p id="l-hi" class="hi"></p>
     <p id="l-text"></p>
     <ul id="l-list"></ul>
@@ -29,6 +30,7 @@
   </article>
 </div>
 
+<button id="skip" hidden>Skip to the end</button>
 <div id="say" class="say" role="status"><b id="say-who"></b><span id="say-text"></span></div>
 <div id="hint" class="hint" role="status"></div>
 <div id="guide" hidden><svg width="56" height="60" viewBox="0 0 56 60"><path d="M28 56 6 28h13V4h18v24h13z" fill="#ffd23f" stroke="#4a2430" stroke-width="5" stroke-linejoin="round"/></svg></div>
@@ -64,13 +66,14 @@
   <h2>Out of cookies!</h2>
   <p>Santa ate one every time something went wrong. Christmas has moved to March.</p>
   <p id="over-line" class="quote"></p>
+  <p>Mrs. Claus: “Never mind, dear. There's always tomorrow night.”</p>
   <div id="over-stats" class="stats"></div>
   <button id="again" class="big">Try again</button>
   <div class="menu"><button id="over-menu">Main menu</button></div>
 </section>
 
 <section id="end" class="screen" hidden>
-  <h2>Everyone got asked this year</h2>
+  <h2>Everyone got asked tonight</h2>
   <p id="end-line"></p>
   <div id="end-toys"></div>
   <p id="end-rank" class="quote"></p>
@@ -100,8 +103,8 @@
 <dialog id="ai" aria-label="AI Disclosure">
   <h2>AI Disclosure</h2>
   <p>This game was made with a generative AI assistant.</p>
-  <p><b>By the author:</b> the concept, the rules, the theme, the ending, the creative direction and an earlier 3D project whose techniques were reused.</p>
-  <p><b>By AI, following that direction:</b> the program code, the letters and jokes, the code that draws the 3D models and lettering, the sound effects and the music arrangements.</p>
+  <p><b>By the author:</b> the concept, the rules, the theme, the original ending, the creative direction and an earlier 3D project whose techniques were reused.</p>
+  <p><b>By AI, following that direction:</b> the program code, the letters and jokes, the story told around them, the code that draws the 3D models and lettering, the sound effects and the music arrangements.</p>
   <p>No AI runs inside the game, and no AI image, voice or music generators were used.</p>
   <button class="big" data-close>Close</button>
 </dialog>

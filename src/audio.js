@@ -1,7 +1,7 @@
 // All sound is synthesised here with Web Audio: no audio files.
 // Melodies: "Jingle Bells" (J. L. Pierpont, 1857) and "Silent Night" (F. X. Gruber, 1818), both public domain.
 const KEY = 'wishlist_rush';
-export const save = { music: 0.6, sfx: 0.8, best: 0 };
+export const save = { music: 0.6, sfx: 0.8, best: 0, seen: 0 };   // seen: has reached the ending once
 try {
   const d = JSON.parse(localStorage.getItem(KEY) || '{}');
   for (const k in save) if (typeof d[k] === 'number' && isFinite(d[k]) && d[k] >= 0) save[k] = k === 'best' ? d[k] : Math.min(1, d[k]);
@@ -93,7 +93,19 @@ const FX = {
   lose: (t) => { [60, 59, 58, 57].forEach((m, i) => tone(sfx, t + i * 0.3, hz(m - 7), i === 3 ? 1.3 : 0.3, { type: 'sawtooth', peak: 0.22, cut: 850, vib: i === 3 ? 0.05 : 0 })); },
   step: (t) => { for (let i = 0; i < 5; i++) { tone(sfx, t + i * 0.27, 95, 0.13, { peak: 0.4, to: 55 }); hiss(sfx, t + i * 0.27, 0.09, 5200, 6800, { peak: 0.06, q: 3 }); } },
   gift: (t) => { [72, 76, 79, 84, 88, 91, 96].forEach((m, i) => bell(sfx, t + i * 0.085, hz(m), 1.3, 0.16)); hiss(sfx, t, 0.4, 600, 3000, { peak: 0.25, q: 0.6 }); },
+  bird: (t) => chirp(t, 0.13),
+  paper: (t) => { hiss(sfx, t, 0.13, 2600, 5200, { peak: 0.16, q: 0.8, attack: 0.03 }); hiss(sfx, t + 0.1, 0.16, 4200, 1800, { peak: 0.1, q: 0.8, attack: 0.03 }); },
+  hat: (t) => { hiss(sfx, t, 0.35, 700, 2400, { peak: 0.16, q: 0.6, attack: 0.1 }); [88, 91, 88].forEach((m, i) => bell(sfx, t + 0.12 + i * 0.13, hz(m), 0.35, 0.07)); },
+  blind: (t) => { for (let i = 0; i < 17; i++) hiss(sfx, t + i * 0.115 - i * i * 0.0016, 0.05, 1500 + i * 50, 800, { peak: 0.13, q: 2 }); hiss(sfx, t, 1.9, 380, 900, { peak: 0.12, q: 0.6, attack: 0.3 }); [72, 76, 79, 84].forEach((m, i) => bell(sfx, t + 0.9 + i * 0.16, hz(m), 1.8, 0.09)); },
 };
+// a little phrase of whistles, never twice the same
+function chirp(t, peak = 0.08) {
+  const f = rnd(2700, 3900), n = 2 + ((Math.random() * 4) | 0);
+  for (let i = 0; i < n; i++) { const a = f * rnd(0.85, 1.2); tone(sfx, t + i * rnd(0.1, 0.15), a, rnd(0.07, 0.12), { peak: peak * rnd(0.6, 1), attack: 0.018, to: a * rnd(0.72, 1.3) }); }
+}
+let singing = false, nextBird = 0;
+/** Birdsong, for a morning in June. */
+export function birds(on) { singing = on; nextBird = 0; }
 export function play(name, arg) { if (live() && save.sfx > 0) FX[name](AC.currentTime + 0.005, arg); }
 
 // Nonsense voices: one blip per syllable, pitched by who is talking.
@@ -156,6 +168,7 @@ export function setMusic(song, { bpm = 110, key = 0, level = 0 } = {}) {
 }
 export function setDuck(v) { duck = v; levels(); }
 export function musicTick() {   // called every frame; schedules a little ahead
+  if (singing && live() && save.sfx > 0 && AC.currentTime >= nextBird) { chirp(AC.currentTime + 0.02, rnd(0.03, 0.085)); nextBird = AC.currentTime + rnd(0.35, 1.5); }
   if (!live() || !now.song || save.music <= 0) { now.next = 0; return; }
   const T = AC.currentTime;
   if (now.next < T) now.next = T + 0.06;

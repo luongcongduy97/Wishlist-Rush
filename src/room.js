@@ -231,12 +231,16 @@ function loose(g, shift) {
 }
 
 /* ---------- outside the window ---------- */
-function outside(g) {
+function painter(g) {   // cheap painted shapes that need no light of their own
   const flat = basic({ vertexColors: true });
   flat.userData.backdrop = true;
   const put = (geo, colour) => { paint(geo, colour); const m = new THREE.Mesh(geo, flat); g.add(m); return m; };
   const lit = (dark, light) => (q, n) => blend(dark, light, smooth(-0.5, 0.9, n.x * 0.55 + n.y * 0.6 + n.z * 0.25));
   const hill = (x, y, z, sx, sy, low, high) => put(place(new THREE.SphereGeometry(1, 30, 16), [x, y, z], [0, 0, 0], [sx, sy, 0.25]), (q) => blend(low, high, smooth(y - sy * 0.2, y + sy, q.y)));
+  return { put, lit, hill };
+}
+function outside(g) {
+  const { put, lit, hill } = painter(g);
   hill(-1.35, 0.72, -4.45, 1.9, 1.1, 0x5f83c4, 0x9dbcee);
   hill(1.5, 0.6, -4.4, 2.1, 1.0, 0x6c90cf, 0xb3cdf6);
   hill(0, 0.55, -3.75, 2.6, 0.82, 0xa9c2ea, 0xf0f7ff);
@@ -282,6 +286,76 @@ function outside(g) {
   for (const y of [0.15, 0.2]) put(place(new THREE.SphereGeometry(0.01, 8, 6), [sx, sy + y, sz + 0.095]), 0x17121f);
 }
 
+// What is really out there: the garden in June, with the winter props drying on the line.
+function garden(g) {
+  const { put, lit, hill } = painter(g), R = seeded(14);
+  hill(-1.35, 0.75, -4.45, 2.0, 1.1, 0x5f9f86, 0xa9d8b4);
+  hill(1.5, 0.62, -4.4, 2.2, 1.05, 0x68a765, 0xb7dd8c);
+  hill(0, 0.5, -3.95, 2.9, 0.86, 0x4b9440, 0xa4dc68);
+  // apple trees
+  for (const [x, y, z, k] of [[-1.28, 1.86, -3.75, 1], [1.42, 1.92, -4.1, 0.95]]) {
+    put(place(new THREE.CylinderGeometry(0.045, 0.075, 0.75, 10), [x, y - 0.45 * k, z], [0, 0, 0.05], k), lit(0x5a3a22, 0x9a6b40));
+    const blobs = [[0, 0.02, 0, 0.36], [-0.27, -0.08, 0.05, 0.25], [0.28, -0.05, 0.04, 0.26], [-0.12, 0.25, 0, 0.25], [0.15, 0.22, 0.03, 0.24]];
+    for (const [dx, dy, dz, r] of blobs) put(place(new THREE.IcosahedronGeometry(r, 4), [x + dx * k, y + dy * k, z + dz], [0, 0, 0], k), (q, n) => blend(blend(0x2c6f35, 0x86c850, smooth(-0.5, 0.9, n.x * -0.4 + n.y * 0.75 + n.z * 0.2)), 0xc4ea78, 0.35 * noise(q.x * 22, q.y * 22, q.z * 22) * smooth(-0.2, 0.7, n.y)));
+    for (let i = 0; i < 13; i++) { const [dx, dy, dz, r] = blobs[i % 5], a = R(-1.2, 1.2), b = R(-0.7, 0.8); put(place(new THREE.SphereGeometry(0.026, 8, 6), [x + (dx + Math.sin(a) * r * 0.9) * k, y + (dy + b * r * 0.8) * k, z + dz + Math.cos(a) * r * 0.8 * k]), lit(0xb3202c, 0xff6a55)); }
+  }
+  // the house from the picture, without its snow
+  const k = 1.55, C = [0.36, 1.44, -3.66], at = (x, y, z) => [C[0] + x * k, C[1] + y * k, C[2] + z * k];
+  put(place(new THREE.BoxGeometry(0.34, 0.24, 0.22), at(0, 0, 0), [0, 0, 0], k), lit(0xa8483c, 0xe58a68));
+  const gable = new THREE.Shape();
+  gable.moveTo(-0.22, 0); gable.lineTo(0, 0.19); gable.lineTo(0.22, 0); gable.lineTo(-0.22, 0);
+  put(place(new THREE.ExtrudeGeometry(gable, { depth: 0.27, bevelEnabled: false }), at(0, 0.115, -0.13), [0, 0, 0], k), (q, n) => (n.y > 0.3 ? blend(0x6b4a50, 0xb58a80, smooth(-0.6, 0.6, -n.x)) : 0xf3d9b4));
+  put(place(new THREE.BoxGeometry(0.055, 0.14, 0.055), at(0.11, 0.24, 0), [0, 0, 0], k), lit(0x8a4a40, 0xc77a62));
+  put(place(new THREE.BoxGeometry(0.07, 0.14, 0.012), at(0, -0.05, 0.112), [0, 0, 0], k), 0x2f7a6a);
+  put(place(new THREE.SphereGeometry(0.006, 6, 5), at(0.022, -0.05, 0.12), [0, 0, 0], k), 0xffd23f);
+  for (const dx of [-0.105, 0.105]) {
+    put(place(new THREE.BoxGeometry(0.078, 0.084, 0.012), at(dx, 0.012, 0.111), [0, 0, 0], k), 0xfff6e6);
+    put(place(new THREE.BoxGeometry(0.062, 0.068, 0.013), at(dx, 0.012, 0.112), [0, 0, 0], k), 0x7db4d6);
+    put(place(new THREE.BoxGeometry(0.007, 0.068, 0.014), at(dx, 0.012, 0.113), [0, 0, 0], k), 0xfff6e6);
+    put(place(new THREE.BoxGeometry(0.084, 0.02, 0.03), at(dx, -0.04, 0.118), [0, 0, 0], k), 0x9a6b40);
+    for (let i = 0; i < 6; i++) put(place(new THREE.SphereGeometry(0.011, 7, 5), at(dx - 0.034 + i * 0.0135, -0.024 + (i % 2) * 0.006, 0.13), [0, 0, 0], k), [0xff5a7a, 0xffd23f, 0xff8fb0][i % 3]);
+  }
+  // a white fence with roses
+  for (let x = -1.95; x <= 1.96; x += 0.13) {
+    const y = 1.17 + 0.05 * Math.cos(x * 0.9);
+    put(place(new THREE.BoxGeometry(0.052, 0.24, 0.016), [x, y, -3.3]), (q) => blend(0xc9d2c4, 0xffffff, smooth(y - 0.1, y + 0.1, q.y)));
+    put(place(new THREE.ConeGeometry(0.037, 0.045, 4), [x, y + 0.141, -3.3], [0, Math.PI / 4, 0], [1, 1, 0.35]), 0xffffff);
+  }
+  for (const dy of [-0.05, 0.06]) put(place(new THREE.BoxGeometry(4, 0.026, 0.014), [0, 1.2 + dy, -3.315]), 0xe6eadf);
+  for (let i = 0; i < 64; i++) { const x = R(-1.75, 1.75), big = R(0.018, 0.034); put(place(new THREE.SphereGeometry(big, 8, 6), [x, 1.1 + R(0, 0.24) * (0.45 + 0.55 * Math.sin(x * 5) ** 2), -3.27]), i % 3 ? lit([0xc02846, 0xd95078][i % 2], [0xff6f86, 0xffb3c6][i % 2]) : lit(0x2f7a3a, 0x7cc255)); }
+  // the washing line
+  const P0 = V(-0.66, 2.44, -3.2), P1 = V(1.3, 2.5, -3.2), sag = (t) => lerp(P0.y, P1.y, t) - 0.13 * Math.sin(t * Math.PI), X = (t) => lerp(P0.x, P1.x, t);
+  for (const q of [P0, P1]) { put(place(new THREE.CylinderGeometry(0.022, 0.028, 1.5, 10), [q.x, q.y - 0.72, q.z]), lit(0x7a5434, 0xc69a68)); put(place(new THREE.BoxGeometry(0.2, 0.026, 0.026), [q.x, q.y - 0.01, q.z]), 0xa87a4c); }
+  put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => V(X(i / 12), sag(i / 12), -3.2))), 40, 0.006, 5), 0xfaf5e8);
+  const peg = (t) => put(place(new THREE.BoxGeometry(0.014, 0.05, 0.02), [X(t), sag(t) - 0.005, -3.19]), 0xd98a3c);
+  // striped socks and a tea towel
+  for (const [t, c] of [[0.66, 0xd8303c], [0.74, 0xd8303c]]) {
+    const x = X(t), y = sag(t), stripe = (q) => (((q.y * 21) % 1) < 0.5 ? c : 0xfff6ea);
+    put(place(new THREE.CylinderGeometry(0.036, 0.034, 0.19, 12, 8), [x, y - 0.12, -3.2]), stripe);
+    put(place(new THREE.SphereGeometry(0.042, 12, 8), [x + 0.026, y - 0.225, -3.2], [0, 0, 0.35], [1.55, 0.85, 0.9]), stripe);
+    peg(t);
+  }
+  put(place(new THREE.BoxGeometry(0.25, 0.3, 0.008), [X(0.89), sag(0.89) - 0.155, -3.2], [0, 0, 0.03]), (q) => (((q.x * 16) % 1) < 0.28 || ((q.y * 16) % 1) < 0.28 ? 0x8fc4e8 : 0xffffff));
+  peg(0.85); peg(0.93);
+  // the sleigh: a cardboard cut-out on two bits of string
+  const card = basic({ transparent: true, depthWrite: false, map: sleigh('#a8743c', false) });
+  card.userData.backdrop = true;
+  const cut = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.35), card);
+  cut.position.set(X(0.29), sag(0.29) - 0.24, -3.18);
+  cut.rotation.z = -0.05;
+  g.add(cut);
+  for (const t of [0.17, 0.41]) { put(place(new THREE.CylinderGeometry(0.004, 0.004, 0.17, 5), [X(t), sag(t) - 0.08, -3.19]), 0xfaf5e8); peg(t); }
+  // the snowman: painted plywood, leaning on the fence
+  const lean = new THREE.Matrix4().compose(V(-0.36, 1.13, -3.2), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, 0.2, 0.2)), V(1.15, 1.15, 1.15));
+  const ply = (geo, colour) => put(geo.applyMatrix4(lean), colour), coin = (x, y, z, r, d, seg = 28) => place(new THREE.CylinderGeometry(r, r, d, seg), [x, y, z], [Math.PI / 2, 0, 0]);
+  for (const [y, r] of [[0.13, 0.14], [0.32, 0.105], [0.47, 0.078]]) { ply(coin(0, y, 0, r + 0.007, 0.024), 0xb98a54); ply(coin(0, y, 0.014, r, 0.006), 0xf6fbff); }
+  ply(place(new THREE.BoxGeometry(0.11, 0.09, 0.03), [0, 0.57, 0.004]), 0x2c2740); ply(place(new THREE.BoxGeometry(0.18, 0.018, 0.032), [0, 0.53, 0.004]), 0x1b1626);
+  ply(place(new THREE.BoxGeometry(0.15, 0.03, 0.03), [0, 0.395, 0.006]), 0xe8323f);
+  ply(place(new THREE.ConeGeometry(0.014, 0.075, 8), [0.035, 0.468, 0.022], [0, 0, -Math.PI / 2 - 0.1], [1, 1, 0.3]), 0xff8a2a);
+  for (const dx of [-0.026, 0.026]) ply(coin(dx, 0.492, 0.02, 0.0105, 0.006, 10), 0x17121f);
+  for (const y of [0.29, 0.345]) ply(coin(0, y, 0.02, 0.0105, 0.006, 10), 0x17121f);
+}
+
 // Falling snow drawn in the shader: cells of soft dots, three layers deep, pushed about by gusts.
 function snowNode(p) {
   let sum = float(0);
@@ -318,9 +392,9 @@ const frost = () => picture('frost', 320, 224, (x, w, h) => {
 });
 
 // Santa's sleigh and two reindeer, small and dark against the sky, trailing gold dust.
-const sleigh = () => picture('sleigh', 320, 112, (x) => {
+const sleigh = (ink = '#0c1440', dust = true) => picture('sleigh' + ink, 320, 112, (x) => {
   const R = seeded(9);
-  x.fillStyle = x.strokeStyle = '#0c1440';
+  x.fillStyle = x.strokeStyle = ink;
   x.lineCap = x.lineJoin = 'round';
   const oval = (cx, cy, rx, ry, a = 0) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, a, 0, TAU); x.fill(); };
   const line = (w, ...pts) => { x.lineWidth = w; x.beginPath(); pts.forEach(([a, b], i) => x[i ? 'lineTo' : 'moveTo'](a, b)); x.stroke(); };
@@ -336,11 +410,12 @@ const sleigh = () => picture('sleigh', 320, 112, (x) => {
   x.beginPath(); x.moveTo(98, 54); x.quadraticCurveTo(100, 82, 126, 82); x.lineTo(148, 82); x.quadraticCurveTo(164, 78, 160, 58); x.quadraticCurveTo(150, 68, 126, 66); x.closePath(); x.fill();
   line(3.4, [96, 90], [156, 90], [170, 80]); line(3, [112, 82], [110, 90]); line(3, [144, 82], [146, 90]);
   oval(128, 56, 13, 15); oval(132, 36, 8, 8); line(4, [128, 32], [118, 25]); oval(116, 24, 4, 4); oval(108, 52, 14, 12);
-  for (let i = 0; i < 70; i++) { const k = R(0, 1) ** 1.4; x.fillStyle = `rgba(255,${210 + Math.round(R(0, 40))},130,${(1 - k) * 0.9})`; x.beginPath(); x.arc(94 - k * 92, 80 + R(-9, 9) * (0.4 + k), R(0.8, 2.6) * (1 - k * 0.5), 0, TAU); x.fill(); }
+  if (dust) for (let i = 0; i < 70; i++) { const k = R(0, 1) ** 1.4; x.fillStyle = `rgba(255,${210 + Math.round(R(0, 40))},130,${(1 - k) * 0.9})`; x.beginPath(); x.arc(94 - k * 92, 80 + R(-9, 9) * (0.4 + k), R(0.8, 2.6) * (1 - k * 0.5), 0, TAU); x.fill(); }
 });
 
 function buildWindow(g) {
-  const mid = (WB + WT) / 2, H = WT - WB, plane = (w, h, m, x, y, z) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); g.add(p); return p; };
+  const night = new THREE.Group(), day = new THREE.Group();
+  const mid = (WB + WT) / 2, H = WT - WB, plane = (w, h, m, x, y, z, to = night) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); to.add(p); return p; };
   const sky = basic();
   sky.userData.backdrop = true;
   {
@@ -356,7 +431,7 @@ function buildWindow(g) {
     sky.colorNode = mix(mix(color(0x4a6fc4), color(0x101a52), smoothstep(0.15, 0.85, u.y)), face, moon).add(color(0x8fa8ff).mul(glow).mul(0.45)).add(color(0x2fd3a0).mul(aurora).mul(0.3).mul(moon.oneMinus())).add(twinkle.mul(1.3)).add(color(0xdfeaff).mul(shooting).mul(1.6));
   }
   plane(5.4, 3.6, sky, 0, mid + 0.1, -4.75);
-  outside(g);
+  outside(night);
   const snow = basic({ transparent: true, depthWrite: false, color: 0xffffff });
   snow.userData.backdrop = true;
   snow.opacityNode = snowNode(uv().mul(vec2(1.4, 1)).mul(0.62)).mul(0.92);
@@ -369,6 +444,36 @@ function buildWindow(g) {
   const rime = basic({ transparent: true, depthWrite: false, map: frost() });
   rime.userData.backdrop = true;
   plane(WX * 2, H, rime, 0, mid, -2.52);
+
+  // the morning behind it all
+  const blue = basic();
+  blue.userData.backdrop = true;
+  {
+    const u = uv(), sun = length(u.sub(vec2(0.34, 0.74)).mul(vec2(1.5, 1)));
+    const puffs = mx_noise_float(vec3(u.x.mul(5).add(time.mul(0.02)), u.y.mul(11), 2.5)).add(mx_noise_float(vec3(u.x.mul(13).add(time.mul(0.03)), u.y.mul(26), 7)).mul(0.4)), cloud = smoothstep(0.1, 0.45, puffs).mul(smoothstep(0.46, 0.56, u.y));
+    blue.colorNode = mix(mix(color(0xcdeafa), color(0x4a9fe6), smoothstep(0.4, 0.78, u.y)), color(0xffffff), cloud.mul(0.85)).add(color(0xffe7a0).mul(smoothstep(0, 0.4, sun).oneMinus().pow(2)).mul(0.4));
+  }
+  plane(5.4, 3.6, blue, 0, mid + 0.1, -4.75, day);
+  garden(day);
+
+  // The winter view turns into a sheet (scene.js takes its picture) that rolls up out of the way.
+  const blind = new THREE.Group(), up = uniform(0), shot = new THREE.RenderTarget(1024, Math.round((1024 * H) / (WX * 2)), { type: THREE.HalfFloatType, samples: 4 });
+  const cloth = basic();
+  cloth.userData.backdrop = true;
+  cloth.colorNode = texture(shot.texture, vec2(uv().x, uv().y.mul(up.oneMinus()).oneMinus())).rgb;   // (pictures taken by the renderer start at the top)
+  const sheet = plane(WX * 2, H, cloth, 0, mid, -2.515, blind), rod = new THREE.Group();
+  add(rod, 'vinyl', disc(0.03, WX * 2 - 0.02, 0.008, 16), 0xa8743c, { r: [0, 0, Math.PI / 2] });
+  for (const x of [-0.35, 0, 0.35]) add(rod, 'metal', ball(0.022, 0.022, 0.022, null, 12, 8), 0xffc631, { p: [x, -0.035, 0.012] });
+  add(rod, 'matte', sweep([[-0.35, -0.04, 0.02], [-0.18, -0.115, 0.03], [0, -0.05, 0.02], [0.18, -0.115, 0.03], [0.35, -0.04, 0.02]], 0.008, { seg: 30, radial: 6 }), 0xfff2dc);
+  blind.add(rod);
+  const roll = (k) => {
+    const left = Math.max(0.001, 1 - k);
+    up.value = k;
+    sheet.scale.y = left;
+    sheet.position.y = WT - (H * left) / 2;
+    rod.position.set(0, WT - H * left, -2.47);
+  };
+  roll(0);
 
   // frame, glazing bars, sill and the board above
   const cream = 0xf6e7cd, trim = 0xe3c99c;
@@ -414,6 +519,7 @@ function buildWindow(g) {
     add(g, 'metal', ball(0.05, 0.05, 0.05, null, 16, 12), 0xffc631, { p: [k * 1.82, TOP + 0.02, -2.2] });
   }
   add(g, 'metal', disc(0.022, 3.62, 0.006), 0xe8b23a, { p: [0, TOP + 0.02, -2.2], r: [0, 0, Math.PI / 2] });
+  return { night: bake(night), day: bake(day), blind, roll, shot, x: WX, low: WB, top: WT, z: -2.515 };
 }
 
 /* ---------- fairy lights ---------- */
@@ -500,7 +606,9 @@ export function buildRoom(scene) {
     floorWood.colorNode = mix(color(0x3b1a14), mix(color(0x8f5236), color(0xa8673f), n).mul(grainK.mul(1.12)), gap);
   }
   block(40, 0.2, 14, floorWood, 0, -1.3, 0);
-  buildWindow(g);
+  const win = buildWindow(g);
+  for (const o of [win.night, win.day, win.blind]) { o.traverse((m) => { m.castShadow = m.receiveShadow = false; }); scene.add(o); }
+  win.day.visible = win.blind.visible = false;
   const lights = buildLights();
   scene.add(lights);
 
@@ -606,5 +714,5 @@ export function buildRoom(scene) {
     if (m.material.userData.backdrop || m.material.userData.kind === 'plain' || m.material === brass || m.material === rail) m.castShadow = false;
   }
   scene.add(still);
-  return { slats: belt, lights, chute: mouth, presents };
+  return { slats: belt, lights, chute: mouth, presents, window: win };
 }

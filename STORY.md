@@ -1,15 +1,15 @@
 # Wishlist Rush — Kịch bản "Đêm Giáng Sinh tháng Sáu"
 
-> Tài liệu này lộ toàn bộ twist. Đây là đề xuất, chưa đưa vào game.
+> Tài liệu này lộ toàn bộ twist. Kịch bản đã có trong game; lời thoại nằm ở `src/wishes.js`.
 > Lời thoại trong game giữ tiếng Anh, phần giải thích viết bằng tiếng Việt.
 
 **Một câu:** Bạn tưởng mình là elf đang giải điều ước của lũ trẻ. Thật ra bạn đang học cách hiểu một người đang mất dần chữ nghĩa: ông ngoại của bạn.
 
-## 1. Từ cốt truyện hiện tại
+## 1. Từ cốt truyện ban đầu
 
-Hiện tại: 12 lá thư qua 3 hồi (8 PM có hình, 10 PM chỉ có chữ, 11:45 PM là câu đố), rồi nửa đêm Santa gửi lá thư thứ 13 và muốn *được ai đó hỏi mình muốn gì*. Cái kết hay, nhưng đến đột ngột: trước đó gần như không có gì dẫn tới nó.
+Bản đầu: 12 lá thư qua 3 hồi (8 PM có hình, 10 PM chỉ có chữ, 11:45 PM là câu đố), rồi nửa đêm Santa gửi lá thư thứ 13 và muốn *được ai đó hỏi mình muốn gì*. Cái kết hay, nhưng đến đột ngột: trước đó gần như không có gì dẫn tới nó.
 
-Game đã có sẵn nhiều hạt giống chưa được dùng: thư của Ruth về "Harold thôi không làm Harold nữa", câu "He is always late", lời mở đầu "Dear elf", bà Claus và Ruth dùng chung một giọng tổng hợp, cỗ xe trượt tuyết bay qua cửa sổ lặp lại đều đặn. Kịch bản này nối chúng thành một câu chuyện, giữ nguyên gần hết thư và câu đùa.
+Bản đầu đã có sẵn nhiều hạt giống chưa được dùng: thư của Ruth về "Harold thôi không làm Harold nữa", câu "He is always late", lời mở đầu "Dear elf", bà Claus và Ruth dùng chung một giọng tổng hợp, cỗ xe trượt tuyết bay qua cửa sổ lặp lại đều đặn. Kịch bản này nối chúng thành một câu chuyện, giữ nguyên gần hết thư và câu đùa.
 
 ## 2. Sự thật phía sau
 
@@ -40,7 +40,7 @@ Trước lá thư đầu, bà Claus nói:
 
 Người chơi nghĩ: sếp đang giục. Thật ra: ông đã hỏi cháu mình nhiều tháng nay.
 
-Mỗi lá thư có thêm một **dấu bưu điện** nhỏ ghi năm. Không ai giải thích.
+Mỗi lá thư có một **dấu bưu điện** nhỏ: ngày, tháng bằng số La Mã, năm. Thư cũ đều là *XII*. Không ai giải thích.
 
 ### Hồi 1 — 8 PM: vui, hơi lạ
 
@@ -57,17 +57,18 @@ Mỗi lá thư có thêm một **dấu bưu điện** nhỏ ghi năm. Không ai 
 
 Mở hồi, ngay dưới banner "No more pictures":
 
-> **Santa:** "The pictures fell off. I'll read them to you. Listen closely. Nobody writes what they want."
-> *(Hình rơi mất rồi. Để ta đọc. Nghe cho kỹ. Chẳng ai viết đúng điều mình muốn đâu.)*
+> **Santa:** "The pictures fell off. I'll read them to you."
+> "Nobody writes what they really want."
+> *(Hình rơi mất rồi. Để ta đọc cho. Chẳng ai viết ra điều mình thật sự muốn đâu.)*
 
 | Thư | Lớp ẩn | Thoại chèn |
 |---|---|---|
 | **Ines, 8** — khoai tây có cánh | Cô bé muốn bay khỏi ngôi nhà hay cãi nhau. | **Santa:** "She flies planes now." |
 | **Noah, 5** — xương rồng đeo kính, có bánh xe | Cậu bé sợ bị ôm. Gài trước cho cái kết "cái ôm". | **Santa:** "Some folk want a hug and can't hold still for it." *(Có người muốn được ôm mà không đứng yên nổi.)* |
-| **Ruth, 84** — robot có ria, áo choàng | **Lá duy nhất viết trong năm nay.** Ruth lén bỏ vào chồng thư. Dấu bưu điện ghi bằng số La Mã nhỏ: *VI · 2026* (tháng Sáu). | Xem cảnh dưới. |
+| **Ruth, 84** — robot có ria, áo choàng | **Lá duy nhất viết trong năm nay.** Ruth lén bỏ vào chồng thư. Dấu bưu điện ghi *9 · VI · 2026* (tháng Sáu). | Xem cảnh dưới. |
 | **Pip, 4** — cá trên tên lửa, "bồn tắm có sếp mới" | Dạo này ông cũng ghét tắm. | **Mrs. Claus:** "Speaking of baths…" **Santa:** "No." |
 
-**Cảnh giữa game (khoảnh khắc quan trọng nhất trước twist).** Sau thư Ruth, nhạc nhỏ lại hai giây:
+**Cảnh giữa game (khoảnh khắc quan trọng nhất trước twist).** Sau thư Ruth, nhạc nhỏ hẳn đi. Cảnh này vẫn diễn ra kể cả khi người chơi gửi quà trễ:
 
 > **Santa:** "Poor woman. I hope somebody finds her Harold."
 > *(Tội bà ấy. Mong có ai tìm được ông Harold cho bà.)*
@@ -94,7 +95,7 @@ Mở hồi:
 
 Banner giữ nguyên. Khi nhạc tắt, **một tiếng chim hót** vang lên rồi im. Chim không hót giữa đêm tháng Mười Hai.
 
-Thư giữ nguyên lời, chỉ đổi chữ ký:
+Thư giữ nguyên lời, chỉ đổi chữ ký và có dấu *13 · VI · 2026*:
 
 > Dear elf,
 > I have read this kind of letter for 1,700 years. I never wrote one before.
@@ -107,49 +108,60 @@ Phần sau giữ nguyên như game: hỏi ông, "Nobody has ever asked me that",
 
 ### Cú lật 1 — Elf là ai
 
-Cầm quà xong, ông quay lên tường ảnh. Các khung đung đưa. Ông dừng ở con gấu có bánh xe.
+Ông đặt quà lên bàn, quay lên tường ảnh. Các khung đung đưa. Ông dừng ở con gấu có bánh xe.
 
-> **Santa:** "That one. He was always late."
-> *(dừng)* "…No."
-> "*I* was."
-> *(nhìn elf)* "…Lily?"
+> **Santa:** "That one." "He was always late."
+> *(dừng)* "...No."
+> "I was."
+> *(nhìn elf)* "...Lily?"
 
-Nút bấm hiện ra, đúng chỗ của nút hỏi lúc nãy: **"I'm here, Grandpa."** Người chơi tự tay nhận mình là ai. Elf bỏ mũ. Ảnh con gấu lật mặt sau, chữ của Ruth:
+Nút bấm hiện ra, đúng chỗ của nút hỏi lúc nãy: **"I'm here, Grandpa."** Người chơi tự tay nhận mình là ai. Mũ rời khỏi đầu, kéo theo cả đôi tai nhọn, để lộ tóc của Lily. Mặt sau tấm ảnh hiện ở chỗ lá thư:
 
-> *Lily, 5. Christmas 2005. He got home at six. She had waited up.*
+> *Lily, 5. Christmas 2005. Harold got home at six in the morning. She had waited up. — Ruth*
+
+> **Santa:** "There you are."
 
 ### Cú lật 2 — Không phải Giáng Sinh
 
+Ngoài cửa sổ, **tuyết đứng yên giữa không trung**.
+
 > **Santa:** "Is it still snowing?"
 
-Bà Claus kéo phông cửa sổ lên. Nắng tràn vào: cỏ xanh, hoa hồng, dây phơi treo cỗ xe trượt tuyết bằng bìa, người tuyết gỗ dán dựa vào hàng rào. Banner: **June 14th**.
+Bà Claus lần đầu xuất hiện, đi vòng sau lưng elf tới cửa sổ.
+
+> **Mrs. Claus:** "It hasn't snowed since February, love."
+
+Bà kéo dây. Cả khung cảnh mùa đông cuốn lên như một tấm rèm. Nắng tràn vào, chim hót. Phía sau là khu vườn: vẫn ngôi nhà trong tranh nhưng không có tuyết, cỗ xe trượt tuyết bằng bìa phơi trên dây cạnh đôi tất, người tuyết gỗ dán dựa vào hàng rào. Lá thư nhường chỗ cho một tờ lịch: **JUNE 14**, kèm dòng viết tay *Christmas Eves so far: 96*.
 
 Tên trên khung thoại đổi từ **Mrs. Claus** thành **Ruth**, từ **Santa** thành **Harold**.
 
-> **Ruth:** "It hasn't snowed since February, love."
+> **Ruth:** "Forty-one years at the post office. He answered every letter to Santa."
+> "It's the last thing he has kept."
 > "He's had Christmas Eve every night since March."
+> *(một câu riêng theo món quà, xem mục 4)*
 > "I couldn't make out what he was asking for anymore. You could."
 
-*(Không còn tuyết từ tháng Hai. Từ tháng Ba tối nào ông cũng đón Giáng Sinh. Bà không còn hiểu được ông muốn gì. Cháu thì hiểu.)*
+*(Bốn mươi mốt năm ở bưu điện, thư nào gửi Santa ông cũng trả lời. Đó là thứ cuối cùng ông còn giữ được. Từ tháng Ba, tối nào với ông cũng là đêm Giáng Sinh. Bà không còn hiểu được ông muốn gì. Cháu thì hiểu.)*
 
 ### Cú lật 3 — Cái kết
 
 > **Ruth:** "Your train's at nine."
 
-Màn hình tối dần thành buổi chiều hôm sau. Ruth hạ phông xuống, lên dây cho cỗ xe bìa. Lily đã đội mũ elf từ lúc nào: cô ở lại, không cần câu thoại nào.
+Banner: **That evening** — *The nine o'clock train left without you.* Rèm đã hạ, tuyết lại rơi, Lily đã đội mũ elf.
 
-Ông bước vào, không nhớ gì:
+**Lá thư y hệt đêm qua lại rơi xuống**, từng chữ một, kể cả chữ *Har* bị gạch. Chỉ dấu bưu điện khác: *14 · VI*. Ông bước vào, không nhớ gì:
 
-> **Harold:** "An elf! Good. It's Christmas Eve, you know. We're terribly behind."
+> **Harold:** "An elf! Good."
+> "It's Christmas Eve, you know. We're terribly behind."
 
 Nút bấm: **"What do you want, Grandpa?"**
 
-> **Harold:** "…Oh. Nobody has ever asked me that."
-> **Ruth** *(khẽ, với Lily)*: "I ask him every night."
+> **Harold:** "...Oh." "Nobody has ever asked me that."
+> **Ruth:** "I ask him every night."
 
 Nút bấm cuối: **"Then we'll ask every night."**
 
-Màn kết: *Everyone got asked tonight*. Tường ảnh đủ tên, ảnh Santa đề **Grandpa**.
+Màn kết: *Everyone got asked tonight*. Ảnh cuối cùng đề **Grandpa**.
 
 Câu đẹp nhất của bản gốc giữ nguyên từng chữ, nhưng đổi nghĩa: ông nói nó mỗi đêm. Ông sẽ không nhớ là mình đã được hỏi, nhưng đêm nào ông cũng được hỏi.
 
@@ -157,12 +169,12 @@ Câu đẹp nhất của bản gốc giữ nguyên từng chữ, nhưng đổi n
 
 Lời Santa khi nhận quà giữ nguyên. Sau twist mỗi câu có nghĩa mới.
 
-| Quà | Câu đã có | Nghĩa mới | Ghi chú sáng hôm sau |
-|---|---|---|---|
-| Cocoa | "Two mugs? …Two! You are staying!" | Cháu lần nào về cũng đi ngay. | "He didn't know my name. He knew three marshmallows." |
-| Socks | "Do you know how cold it is up there?" | Chân ông lạnh cả giữa mùa hè. | "His feet have been cold since March." |
-| Day off | "A day off!" | Lần đầu ông được nghỉ việc làm Santa. | "He slept until noon. First time since March." (thay câu "until March") |
-| Hug | "…I have snow in my eye." | **Khoảnh khắc tỉnh táo duy nhất.** | **Ruth:** "There's no snow, you old fool." **Harold:** "I know, Ruthie." |
+| Quà | Câu lúc nhận | Nghĩa mới | Câu thêm buổi sáng | Dòng ở màn kết |
+|---|---|---|---|---|
+| Cocoa | "Two mugs? ...Two! You are staying!" | Cháu lần nào về cũng đi ngay. | **Ruth:** "He lost your name in April. Never the marshmallows, though. Three." | "They talked until sunrise. He told every story twice, and she let him." |
+| Socks | "Do you know how cold it is up there?" | Chân ông lạnh cả giữa mùa hè. | **Ruth:** "His feet have been cold since March. I never thought to ask." | "He wore them all night. Every kid was wrong about socks." |
+| Day off | "A day off!" | Lần đầu ông được nghỉ làm Santa. | **Ruth:** "He hasn't slept a night through since March." | "He slept until noon. The letters waited. Nobody minded." |
+| Hug | "...I have snow in my eye." | **Khoảnh khắc tỉnh táo duy nhất.** | **Ruth:** "There's no snow, you old fool." **Harold:** "I know, Ruthie." | "It lasted eleven minutes. Then Ruth joined in." |
 
 Kết "Hug" là kết duy nhất ông gọi tên bà, phần thưởng cho người chơi lại.
 
@@ -174,7 +186,7 @@ Kết "Hug" là kết duy nhất ông gọi tên bà, phần thưởng cho ngư�
 
 ## 6. Bản đồ cài cắm
 
-| Manh mối | Lần đầu tưởng là | Thật ra | Đã có trong game? |
+| Manh mối | Lần đầu tưởng là | Thật ra | Có từ bản đầu? |
 |---|---|---|---|
 | "He's been asking for you" | Sếp giục | Ông nhớ cháu | Mới |
 | "He is always late" / "He is on time now!" | Câu đùa về gấu | Vết thương của Lily | Có |
@@ -184,23 +196,24 @@ Kết "Hug" là kết duy nhất ông gọi tên bà, phần thưởng cho ngư�
 | Ruth và bà Claus cùng giọng | Tiết kiệm âm thanh | Cùng một người | Có |
 | Harold 2 rửa bát | Câu đùa | Bà nhớ người chồng cũ | Có |
 | "Nobody proofread these" | Đùa về trẻ con | Người đọc thư đang lẫn | Có |
-| Xe trượt tuyết bay lặp lại | Hoạt cảnh nền | Hình bìa trên dây | Có (thêm cảnh ban ngày) |
+| Xe trượt tuyết bay lặp lại | Hoạt cảnh nền | Hình bìa trên dây | Có |
 | Tường ảnh đầy dần | Thành tích | Tường ký ức cho người mất trí nhớ | Có |
 | Tiếng chim lúc nửa đêm | Lỗi âm thanh? | Đang là mùa hè | Mới |
 | "~~Har~~ S. Claus" | Viết nhầm | Tên thật của ông | Mới |
 | "Christmas has moved to March" | Câu thua cuộc | Tháng bắt đầu chuỗi đêm Giáng Sinh | Có |
 
-## 7. Khi đưa vào game
+## 7. Trong code
 
-| File | Thay đổi |
+| File | Phần truyện |
 |---|---|
-| `src/wishes.js` | Năm dấu bưu điện, thoại chèn, kịch bản cảnh cuối, sửa câu kết "pillow" và "hug" |
-| `src/main.js` | Hàng đợi thoại sau câu cảm ơn của trẻ, chuỗi cảnh sau khi trao quà, hai nút bấm mới, đổi tên người nói |
-| `src/index.html`, `src/style.css` | Dấu bưu điện, chữ gạch ở chữ ký, tiêu đề màn kết |
-| `src/room.js`, `src/scene.js` | Cửa sổ ban ngày, lật ảnh, elf bỏ mũ |
-| `src/audio.js` | Tiếng chim |
-| `tests/` | Chơi qua được chuỗi cảnh mới |
+| `src/wishes.js` | Toàn bộ lời thoại: `mark` (dấu bưu điện) và `then` (thoại sau mỗi lá thư), `ACTS.open`, `SANTA`, `STORY` |
+| `src/main.js` | `playScene` phát từng câu, `between` là thoại giữa hai lá thư, `truth` và `evening` là cảnh kết |
+| `src/people.js` | Ruth, mái tóc của Lily dưới mũ |
+| `src/room.js` | Khu vườn tháng Sáu, tấm rèm vẽ cảnh mùa đông |
+| `src/scene.js` | Chụp cảnh mùa đông thành tấm rèm, elf bỏ mũ, ánh sáng ban ngày |
+| `src/audio.js` | Tiếng chim, tiếng kéo rèm |
+| `tests/play.mjs` | Nhóm `story` |
 
-- **Thời lượng:** thoại giữa game không được chặn thao tác. Cảnh cuối dài thêm khoảng một phút, lần chơi lại nên cho bỏ qua.
-- **Giọng điệu:** tiếng cười nằm ở các lá thư, không bao giờ cười trên bệnh của ông. Trang itch.io nên ghi nhẹ "touches on memory loss".
-- **Khai báo AI:** game và trang itch hiện ghi cái kết là của tác giả. Nếu dùng kịch bản này, cần sửa lại vì phần này do AI viết (`src/index.html`, `CREDITS.md`, `ITCH_PAGE.md`).
+- **Thời lượng:** một ván khoảng 4 phút rưỡi đến 5 phút, cảnh kết khoảng 80 giây. Chạm vào màn hình để qua câu tiếp theo. Ai đã xem kết một lần sẽ có nút "Skip to the end".
+- **Đồng hồ lá thư** không chạy trong lúc có thoại.
+- **Giọng điệu:** tiếng cười nằm ở các lá thư, không bao giờ cười trên bệnh của ông.

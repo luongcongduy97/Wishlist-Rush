@@ -1,4 +1,4 @@
-// The elf and Santa. Each returns the handles the animation in scene.js moves: head, arms, eyes, mouth,
+// The elf, Santa and the lady with the cookies. Each returns the handles the animation in scene.js moves: head, arms, eyes, mouth,
 // and the soft bits that swing on springs: hat, bobble, ears, beard.
 import * as THREE from 'three/webgpu';
 import { V, TAU, add, ball, lathe, sweep, surface, slab, rbox, ring, plate, warp, eye, paint, material, blend, noise, smooth, gauss, lerp, seeded, shade, heartShape } from './kit.js';
@@ -95,6 +95,19 @@ export function makeElf() {
   const leaf = heartShape(0.13);
   for (const turn of [0.85, -0.85]) hatMeshes.push(add(head, 'vinyl', plate(leaf, 0.026, 0.01), 0x1f8a46, { p: [-0.21 - Math.sin(turn) * 0.05, 0.262 + Math.cos(turn) * 0.01, 0.335], r: [0, -0.55, turn], s: [0.7, 1.15, 1] }));
   for (const [dx, dy] of [[0, 0.012], [0.04, -0.012], [-0.005, -0.035]]) hatMeshes.push(add(head, 'gloss', ball(0.027, 0.027, 0.027, null, 14, 10), 0xef2233, { p: [-0.21 + dx, 0.26 + dy, 0.358] }));
+  // what is under the costume: her own hair, parted at the side, and round ears (hidden until the hat comes off)
+  const own = new THREE.Group();
+  add(own, 'vinyl', ball(0.44, 0.4, 0.41, (p, d) => {
+    const face = smooth(0.15, 0.62, d.z) * smooth(1, 0.35, Math.abs(d.x)), line = 0.17 + 0.09 * smooth(-0.5, 0.35, d.x);   // the hairline sweeps to one side
+    if (p.y < line) p.y += (line - p.y) * face;
+    p.z -= 0.05 * face * smooth(0.5, 0, d.y);
+    p.multiplyScalar(1 + 0.012 * Math.sin(Math.atan2(d.x + 0.35, d.y + 0.2) * 26));
+  }, 64, 44), (q) => blend(0x8f3f14, 0xc8662a, smooth(0, 0.42, q.y)), { p: [0, 0.055, -0.05] });
+  for (const s of [-1, 1]) {
+    add(own, 'skin', ball(0.05, 0.085, 0.045, null, 20, 14), SKIN, { p: [s * 0.425, -0.02, 0.02], r: [0, s * 0.3, s * -0.12] });
+    add(own, 'vinyl', sweep([[s * 0.4, 0.14, 0.12], [s * 0.445, -0.06, 0.05], [s * 0.41, -0.27, -0.02], [s * 0.35, -0.42, -0.02], [s * 0.38, -0.52, 0.03]], (t) => 0.085 * Math.sin(Math.PI * (0.22 + t * 0.72)) + 0.012, { seg: 30, radial: 16 }), (q) => blend(0x8f3f14, 0xb95a22, smooth(-0.5, 0.1, q.y)));
+  }
+  own.visible = false;
   head.position.y = 1.72;
 
   // arms hang from the shoulders
@@ -115,8 +128,10 @@ export function makeElf() {
   bobble.position.sub(hat.position);
   hat.add(bobble);
   const ears = earMeshes.map((m, i) => joint(head, m, [(i ? 1 : -1) * 0.36, 0, -0.02]));
+  shade(own, { ground: 0, amount: 0.3 });
+  head.add(own);
   root.add(body, head);
-  return { root, body, head, arms, mouth, smile, eyes, hat, bobble, ears, joints: [hat, bobble, ...ears], mood: 'idle', t: 0 };
+  return { root, body, head, arms, mouth, smile, eyes, hat, bobble, ears, own, joints: [hat, bobble, ...ears, own], mood: 'idle', t: 0 };
 }
 
 export function makeSanta() {
@@ -189,4 +204,70 @@ export function makeSanta() {
   shade(head, { ground: 0, amount: 0.32 });
   const beard = joint(head, beardMeshes, [0, -0.2, 0.3]), bobble = joint(head, [tip], [0.63, 0.57, -0.08]);
   return { root, head, arms, eyes, beard, bobble, joints: [beard, bobble], mood: 'idle' };
+}
+
+/** The lady with the cookies: a plum dress, an apron, a shawl and silver hair in a bun. */
+export function makeRuth() {
+  const root = new THREE.Group(), PLUM = 0x7a3b6b, DEEP = 0x542248, CREAM = 0xfff2dc, SKIN = 0xf3c3a0, SILVER = 0xe4e4ee, ASH = 0xb9bccd, GOLD = 0xffc631, HOLLY = 0x2f8f4e, RED = 0xd4283a;
+  add(root, 'felt', lathe([[0.001, 0.02], [0.5, 0.02], [0.53, 0.07], [0.47, 0.4], [0.38, 0.78], [0.34, 1.0], [0.37, 1.22], [0.31, 1.42], [0.17, 1.52], [0.001, 1.54]], 64), (q) => blend(DEEP, PLUM, smooth(0.05, 1.2, q.y)), { s: [1, 1, 0.86] });
+  add(root, 'plush', ring(0.515, 0.045, TAU, 64, 12), CREAM, { p: [0, 0.07, 0], r: [Math.PI / 2, 0, 0], s: [1, 0.86, 1] });
+  // apron: a bib and a skirt that follow the dress, with a scalloped hem
+  const front = (y) => (y > 1 ? lerp(0.34, 0.375, smooth(1, 1.22, y)) : y > 0.78 ? lerp(0.38, 0.34, (y - 0.78) / 0.22) : lerp(0.53, 0.38, (y - 0.07) / 0.71));
+  const cloth = (top, low, wide, scallop) => (u, v) => {
+    const y = lerp(top, low + (scallop ? 0.03 * Math.abs(Math.sin(u * Math.PI * 5)) : 0), v), a = (u - 0.5) * wide(v), r = front(y) + 0.022;
+    return V(Math.sin(a) * r, y, Math.cos(a) * r * 0.86);
+  };
+  add(root, 'felt', surface(cloth(0.98, 0.22, (v) => 1.7 + v * 0.35, true), 40, 14), CREAM, { side: THREE.DoubleSide, soft: false });
+  add(root, 'felt', surface(cloth(1.34, 0.98, () => 0.95), 16, 8), CREAM, { side: THREE.DoubleSide, soft: false });
+  add(root, 'felt', ring(0.352, 0.026, TAU, 56, 10), HOLLY, { p: [0, 0.985, 0], r: [Math.PI / 2, 0, 0], s: [1, 0.88, 1.2] });
+  for (const s of [-1, 1]) add(root, 'vinyl', ball(0.052, 0.024, 0.012, null, 16, 10), HOLLY, { p: [s * 0.05, 1.17, 0.345], r: [0, 0, s * 0.5], soft: false });
+  for (const [x, y] of [[0, 1.165], [-0.022, 1.135], [0.022, 1.135]]) add(root, 'gloss', ball(0.02, 0.02, 0.02, null, 12, 8), RED, { p: [x, y, 0.352] });
+  // a shawl round the shoulders, pinned with a brooch
+  const shawl = (u, v) => {
+    const a = (u - 0.5) * TAU * 0.94 + Math.PI, r = lerp(0.17, 0.43, v), dip = 0.13 * v * v + 0.09 * v * Math.max(0, Math.cos(a));
+    return V(Math.sin(a) * r * 1.04, 1.545 - 0.17 * v - dip, Math.cos(a) * r * 0.86);
+  };
+  add(root, 'plush', surface(shawl, 80, 12), (q) => blend(0xb52a3e, 0xe2525c, smooth(1.2, 1.5, q.y)), { side: THREE.DoubleSide, soft: false });
+  add(root, 'metal', ball(0.045, 0.045, 0.02, null, 18, 12), GOLD, { p: [0, 1.4, 0.35] });
+  for (const s of [-1, 1]) add(root, 'vinyl', ball(0.11, 0.075, 0.16, null, 24, 16), 0x4a2430, { p: [s * 0.17, 0.04, 0.34] });
+
+  const head = new THREE.Group();
+  add(head, 'skin', ball(0.335, 0.325, 0.315, (p, d) => { p.x *= 1 + 0.07 * gauss((d.y + 0.4) / 0.35); }, 48, 34), (q) => blend(SKIN, 0xee9f86, smooth(0.05, -0.32, q.y) * 0.35));
+  add(head, 'vinyl', ball(0.36, 0.335, 0.335, (p, d) => {   // hair swept back from a middle parting
+    const face = smooth(0.1, 0.6, d.z) * smooth(1, 0.4, Math.abs(d.x)), line = 0.25 - 0.16 * Math.abs(d.x);
+    if (p.y < line) p.y += (line - p.y) * face;
+    p.z -= 0.05 * face * smooth(0.5, 0, d.y);
+    p.multiplyScalar(1 + 0.012 * Math.sin(Math.atan2(d.x, d.z + 0.4) * 24));
+  }, 60, 42), (q) => blend(ASH, SILVER, smooth(-0.1, 0.3, q.y)), { p: [0, 0.04, -0.055] });
+  add(head, 'vinyl', ball(0.165, 0.145, 0.165, (p, d) => p.multiplyScalar(1 + 0.05 * Math.sin(Math.atan2(d.z, d.x) * 3 + d.y * 9)), 36, 26), (q) => blend(ASH, SILVER, smooth(0.32, 0.5, q.y)), { p: [0, 0.445, -0.08] });
+  add(head, 'gloss', ring(0.105, 0.022, TAU, 30, 10), RED, { p: [0, 0.345, -0.075], r: [Math.PI / 2, 0, 0] });
+  for (const s of [-1, 1]) {
+    curl(head, [s * 0.315, 0.05, 0.1], 0.06, SILVER, s, 'vinyl');
+    add(head, 'skin', ball(0.04, 0.066, 0.036, null, 18, 12), SKIN, { p: [s * 0.342, -0.02, 0.0] });
+    add(head, 'metal', ball(0.018, 0.018, 0.018, null, 12, 8), GOLD, { p: [s * 0.35, -0.1, 0.01] });
+    line(head, [[s * 0.06, 0.155, 0.295], [s * 0.125, 0.178, 0.28], [s * 0.19, 0.155, 0.25]], 0.011, ASH);
+    blush(head, s * 0.205, -0.085, 0.24, s * 0.7, 0xf08678, 0.062, 0.038);
+    add(head, 'metal', ring(0.085, 0.009, TAU, 40, 8), GOLD, { p: [s * 0.118, 0.035, 0.335], r: [0, s * 0.18, 0] });
+    line(head, [[s * 0.2, 0.05, 0.318], [s * 0.29, 0.06, 0.19], [s * 0.335, 0.04, 0.04]], 0.007, GOLD, 'metal');
+  }
+  line(head, [[-0.034, 0.05, 0.348], [0, 0.066, 0.356], [0.034, 0.05, 0.348]], 0.008, GOLD, 'metal');
+  add(head, 'skin', ball(0.045, 0.042, 0.045, null, 20, 14), 0xef9f86, { p: [0, -0.055, 0.322] });
+  line(head, [[-0.085, -0.135, 0.29], [-0.045, -0.165, 0.303], [0, -0.175, 0.307], [0.045, -0.165, 0.303], [0.085, -0.135, 0.29]], 0.011, 0xa8354a);
+  const eyes = [-1, 1].map((s) => eye(head, 0.052, [s * 0.112, 0.035, 0.285], { white: true, iris: 0x4f7fa8, turn: s * 0.2 }));
+  head.position.y = 1.8;
+  root.add(head);
+
+  const arms = [-1, 1].map((s) => {
+    const a = new THREE.Group();
+    add(a, 'felt', sweep([[s * -0.02, 0.01, 0], [s * 0.05, -0.19, 0.01], [s * 0.05, -0.38, 0.04]], (t) => 0.105 - 0.022 * t, { seg: 22, radial: 22 }), PLUM);
+    add(a, 'plush', ring(0.078, 0.028, TAU, 28, 10), CREAM, { p: [s * 0.05, -0.39, 0.042], r: [Math.PI / 2, 0, 0] });
+    add(a, 'skin', ball(0.07, 0.088, 0.06, null, 24, 18), SKIN, { p: [s * 0.05, -0.48, 0.05] });
+    a.position.set(0.31 * s, 1.36, 0.03);
+    root.add(a);
+    return a;
+  });
+  shade(root, { height: 0.5, ground: 0.2 });
+  arms.forEach((a) => shade(a, { ground: 0 }));
+  shade(head, { ground: 0, amount: 0.32 });
+  return { root, head, arms, eyes, joints: [] };
 }

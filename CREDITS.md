@@ -56,6 +56,6 @@ Techniques (WebGPU-ready three.js renderer, shader nodes, code-built models, syn
 
 This game was made with a generative AI assistant.
 
-- **By the author:** the concept, the rules, the theme, the ending, the creative direction and the earlier 3D project whose techniques were reused.
-- **By AI, following that direction:** the program code, the letters and jokes, the code that draws the 3D models and lettering, the sound effects, the music arrangements, the automated tests and the text of the itch.io page.
+- **By the author:** the concept, the rules, the theme, the original ending, the creative direction and the earlier 3D project whose techniques were reused.
+- **By AI, following that direction:** the program code, the letters and jokes, the story told around them (`STORY.md`), the code that draws the 3D models and lettering, the sound effects, the music arrangements, the automated tests and the text of the itch.io page.
 - No AI runs inside the game, and no AI image, voice or music generators were used.

@@ -4,7 +4,7 @@ import { pass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { PARTS, makePart, layout } from './parts.js';
 import { bake, fuse, environment } from './kit.js';
-import { makeElf, makeSanta } from './people.js';
+import { makeElf, makeSanta, makeRuth } from './people.js';
 import { BELT_Y, BELT_Z, BENCH_Y, CHIMNEY, CANDLES, lightMood, buildRoom, makeBox, boxReset, boxStep, boxColours, boxPictures, tray, photoFrame } from './room.js';
 import { buildFx } from './fx.js';
 import { Spring, squashScale, fall } from './motion.js';
@@ -116,7 +116,8 @@ function buildWorld() {
   Object.assign(room, buildRoom(scene));
   room.elf = makeElf();
   room.santa = makeSanta();
-  for (const p of [room.elf, room.santa]) {
+  room.ruth = makeRuth();
+  for (const p of [room.elf, room.santa, room.ruth]) {
     fuse(p.body ?? p.root);
     p.arms.forEach((a) => fuse(a));
     fuse(p.head, [p.mouth, p.smile]);
@@ -126,7 +127,8 @@ function buildWorld() {
   }
   room.elf.root.position.set(1.95, -0.1, -0.55);
   room.santa.root.position.set(7, -0.2, -0.6);
-  room.santa.root.visible = false;
+  room.santa.root.visible = room.ruth.root.visible = false;
+  E.home = { hat: room.elf.hat.position.clone(), ears: room.elf.ears.map((e) => e.position.clone()) };
   room.box = makeBox();
   room.box.root.position.set(0, BENCH_Y, 0);
   room.box.root.visible = false;
@@ -135,7 +137,7 @@ function buildWorld() {
   room.toy.position.set(0, BENCH_Y, 0);
   room.toyRig = new THREE.Group();
   room.toy.add(room.toyRig);
-  scene.add(room.elf.root, room.santa.root, room.box.root, room.toy);
+  scene.add(room.elf.root, room.santa.root, room.ruth.root, room.box.root, room.toy);
   fx = buildFx(scene, CANDLES);
 }
 
@@ -172,6 +174,19 @@ export function addPhoto(i, picture, name) {
   fx.puff(px, py - 0.2, -2.25, 6, 0xf3e3c8, { size: 0.2 * s, power: 0.6, life: 0.6, delay: 0.3 });
   return m;
 }
+/** One photo turns round on its nail, and the others stir. */
+export function turnPhoto(i) {
+  for (const m of photos) m.userData.swing.kick(rnd(0.3, 0.6) * (Math.random() < 0.5 ? -1 : 1));
+  const m = photos.find((p) => p.userData.i === i);
+  if (!m) return;
+  m.userData.turn ??= new Spring(26, 5);
+  m.userData.turn.to += Math.PI * 2;
+  const [x, y, s] = photoAt(i);
+  fx.sparks(x, y, -2.1, 16, GOLD, { power: 0.9, size: 0.17, gravity: -0.6, spread: 0.35 * s, life: 1.2 });
+  fx.aura(x, y, -2.3, 0.9 * s, 0xffd56a, 1.6);
+}
+/** Where a photo hangs. */
+export const photoSpot = (i) => photoAt(i);
 function placePhotos() { for (const m of photos) { const [x, y, s] = photoAt(m.userData.i); m.position.set(x, y + HALF * s, -2.36); m.scale.setScalar(s); } }
 export function clearPhotos() { for (const m of photos) { m.removeFromParent(); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); } photos.length = 0; }
 
@@ -286,6 +301,13 @@ export function oops() {
   mood('oops');
   for (const m of photos) m.userData.swing.kick(rnd(-0.9, 0.9));
   swingC.kick(rnd(-0.5, 0.5));
+}
+/** Two hands, one promise. */
+export function hearts() {
+  const s = room.santa.root.position;
+  fx.hearts(s.x - 0.25, 2.4, 0.5, 9, { spread: 0.5 });
+  fx.hearts(room.elf.root.position.x, 2.1, 0.4, 6, { spread: 0.4, delay: 0.3 });
+  fx.motes(0, 2, 0.4, 30, GOLD, { spread: 2.4, life: 3, rise: 0.2 });
 }
 /** Santa opens his present. */
 export function gift(x, y, z) {
@@ -418,7 +440,7 @@ function updateBelt(dt, t, speed) {
 /* ---------- framing ---------- */
 const home = V(0, 0, 0), aim = new THREE.Quaternion();
 const cam = { zoom: new Spring(120, 11, 1), x: new Spring(26, 9), y: new Spring(26, 9) };
-let shakeAmt = 0, moodK = 0, dimK = 0, dimTo = 0;
+let shakeAmt = 0, moodK = 0, dayK = 0, dimK = 0, dimTo = 0;
 export const shake = (a) => { shakeAmt = Math.max(shakeAmt, a); };
 export function resize(W, H, free) {
   const portrait = H > W, need = portrait ? [4.3, 5.1] : [6.1, 4.9];
@@ -457,17 +479,50 @@ export function screenOf(o, dy = 0) {
 }
 function lights() {
   const k = moodK, dim = 1 - dimK * 0.55;
-  hemi.intensity = (LIGHT.hemi - 0.75 * k) * dim;
-  sun.intensity = (LIGHT.sun - 1.7 * k) * dim;
-  back.intensity = (LIGHT.back + 0.15 * k) * dim;
-  scene.environmentIntensity = (LIGHT.env - 0.36 * k) * dim;
-  warm.intensity = 15 * k;
-  fx.mood(k);
+  const to = (v, morning) => (v + (morning - v) * dayK) * dim;
+  hemi.intensity = to(LIGHT.hemi - 0.75 * k, 1.3);
+  sun.intensity = to(LIGHT.sun - 1.7 * k, 2.1);
+  back.intensity = to(LIGHT.back + 0.15 * k, 2.6);
+  back.color.set(0x8fb6ff).lerp(SUNRISE, dayK);
+  scene.environmentIntensity = to(LIGHT.env - 0.36 * k, 0.62);
+  warm.intensity = 15 * k * (1 - dayK);
+  fx.mood(k * (1 - dayK), dayK);
+}
+const SUNRISE = new THREE.Color(0xffdf9e);
+/** 0 = whatever the night is doing, 1 = morning sun through the window. */
+export function setDay(k) {
+  dayK = k;
+  lights();
 }
 export function setMood(k) {   // 0 = busy workshop, 1 = quiet night
   moodK = k;
   lights();
 }
+/* ---------- the window: 'winter' is alive, 'picture' is the same view as a flat sheet with June behind it ---------- */
+export function windowView(view) {
+  const w = room.window, sheet = view === 'picture';
+  if (sheet && w.night.visible) takePicture();
+  w.night.visible = !sheet;
+  w.day.visible = w.blind.visible = sheet;
+  w.roll(0);
+}
+/** 0 = the sheet covers the window, 1 = rolled all the way up. */
+export const rollUp = (k) => room.window.roll(k * 0.965);
+// seen from where the camera stands, so that nothing jumps when the sheet takes over
+function takePicture() {
+  const w = room.window, eye = new THREE.PerspectiveCamera(50, 1, 0.5, 80), half = (home.z - w.z) * Math.tan((25 * Math.PI) / 180), N = 4000, px = (v) => ((v + half) / (2 * half)) * N;
+  eye.position.copy(home);
+  const l = px(-w.x - home.x), r = px(w.x - home.x), t = px(home.y - w.top), b = px(home.y - w.low);
+  eye.setViewOffset(N, N, l, t, r - l, b - t);
+  eye.updateMatrixWorld(true);
+  const shown = scene.children.filter((o) => o.visible && !o.isLight && o !== w.night);
+  shown.forEach((o) => { o.visible = false; });
+  renderer.setRenderTarget(w.shot);
+  renderer.render(scene, eye);
+  renderer.setRenderTarget(null);
+  shown.forEach((o) => { o.visible = true; });
+}
+
 export const dim = (k) => { dimTo = k; };   // the night goes dark when the cookies run out
 /** Back to a tidy workshop: no leftovers from the last game. */
 export function calmDown() {
@@ -477,6 +532,13 @@ export function calmDown() {
   for (const w of [toyW, boxW]) for (const s of Object.values(w)) s.set(0);
   hops.length = 0;
   room.presents.forEach((p) => { p.position.y = p.userData.y; p.rotation.z = 0; p.scale.setScalar(1); });
+  bareHead(false);
+  elfLooks(null);
+  for (const x of [E.yaw, C.yaw, C.nod, D.yaw]) x.set(0);
+  D.pose = '';
+  room.ruth.root.visible = false;
+  windowView('winter');
+  dayK = 0;
   setMood(0);
 }
 
@@ -498,7 +560,31 @@ const E = {
   ax: [new Spring(170, 13), new Spring(170, 13)], az: [new Spring(150, 11, -0.25), new Spring(150, 11, 0.25)],
   hat: new Spring(75, 4.6), hatX: new Spring(75, 4.6), bob: new Spring(46, 2.4), ears: [new Spring(230, 7), new Spring(230, 7)],
   y: 0, vy: 0, next: 4, twitch: 2, fidget: null, ft: 0,
+  yaw: new Spring(40, 10), stare: null, bare: false, off: new Spring(60, 11), from: V(0, 0, 0),
 };
+/** Keep looking at one spot (or, with null, at whatever is going on). */
+export function elfLooks(x, y = 1.6) { E.stare = x == null ? null : { x, y }; }
+/** The hat comes off, pointed ears and all, and is held in both hands. */
+export function bareHead(on) {
+  const e = room.elf;
+  if (E.bare === on) return;
+  E.bare = on;
+  e.own.visible = on;
+  if (on) {
+    e.hat.rotation.set(0, 0, 0);
+    e.ears.forEach((ear) => e.hat.attach(ear));
+    e.body.attach(e.hat);
+    E.from.copy(e.hat.position);
+    E.off.set(0);
+  } else {
+    e.head.add(e.hat);
+    e.hat.position.copy(E.home.hat);
+    e.hat.rotation.set(0, 0, 0);
+    e.hat.scale.setScalar(1);
+    e.ears.forEach((ear, i) => { e.head.add(ear); ear.position.copy(E.home.ears[i]); ear.rotation.set(0, 0, 0); ear.scale.setScalar(1); });
+  }
+}
+const HELD = V(0, 0.86, 0.5);
 function updateElf(dt, t) {
   const e = room.elf;
   e.t += dt;
@@ -523,6 +609,9 @@ function updateElf(dt, t) {
     ay = -1.6; left = right = 0.45; sq = -0.05;
     if (e.t > 0.32) e.mood = 'idle';
     E.fidget = null;
+  } else if (E.stare) {   // a quiet moment
+    if (E.bare) { ay = -1.05; left = right = -0.2; }
+    E.fidget = null;
   } else {   // now and then: a wave, a peek at the window, a little hop
     E.next -= dt;
     if (E.next <= 0) { E.fidget = ['wave', 'peek', 'hop'][(Math.random() * 3) | 0]; E.ft = 0; E.next = rnd(5, 9); }
@@ -536,7 +625,7 @@ function updateElf(dt, t) {
   }
   // where to look: something that just happened, else the pointer, else the bench
   const hot = clock < gaze.until, near = clock - gaze.seen < 2.5;
-  const lx = hot ? gaze.x : near ? gaze.px : 0, ly = hot ? gaze.y : near ? gaze.py : 1.5;
+  const lx = E.stare ? E.stare.x : hot ? gaze.x : near ? gaze.px : 0, ly = E.stare ? E.stare.y : hot ? gaze.y : near ? gaze.py : 1.5;
   let turn = clamp(Math.atan((lx - e.root.position.x) / 3.2) + 0.45, -0.55, 0.75), nod = clamp((1.65 - ly) * 0.14, -0.14, 0.24);
   if (E.fidget === 'peek') { turn = -0.5; nod = -0.1; }
   const was = E.y;
@@ -549,6 +638,7 @@ function updateElf(dt, t) {
     fx.puff(p.x, -0.05, p.z + 0.3, 7, 0xf3e3c8, { size: 0.17, power: 1, life: 0.45 });
   }
   e.root.position.y = -0.1 + E.y;
+  e.root.rotation.y = E.yaw.step(dt, E.stare ? clamp((lx - e.root.position.x) * 0.16, -0.5, 0.5) : 0);
   squashScale(e.root, E.sq.step(dt, sq));
   e.head.rotation.x = E.hx.step(dt, hx + nod);
   e.head.rotation.z = E.hz.step(dt, hz);
@@ -563,12 +653,19 @@ function updateElf(dt, t) {
   // the hat, its bobble and the ears trail behind the head
   E.hatX.kick(-jerk * 0.35);
   E.bob.kick(-jerk * 1.1 - E.hat.v * dt * 3);
-  e.hat.rotation.z = E.hat.step(dt, -E.hz.x * 0.45 + Math.sin(t * 1.4) * 0.025);
-  e.hat.rotation.x = E.hatX.step(dt, -E.hx.x * 0.25);
+  const lean = E.hat.step(dt, -E.hz.x * 0.45 + Math.sin(t * 1.4) * 0.025), nodding = E.hatX.step(dt, -E.hx.x * 0.25);
+  if (E.bare) {   // up, over and down into both hands
+    const k = E.off.step(dt, 1);
+    e.hat.position.lerpVectors(E.from, HELD, k);
+    e.hat.position.y += Math.sin(clamp(k, 0, 1) * Math.PI) * 0.42;
+    e.hat.position.z += Math.sin(clamp(k, 0, 1) * Math.PI) * 0.3;
+    e.hat.rotation.set(0.5 * k + nodding, 0, lean);
+    e.hat.scale.setScalar(1 - 0.3 * k);
+  } else e.hat.rotation.set(nodding, 0, lean);
   e.bobble.rotation.z = E.bob.step(dt, -E.hat.v * 0.12);
   E.twitch -= dt;
   if (E.twitch <= 0) { E.ears[(Math.random() * 2) | 0].kick(rnd(2.4, 3.6)); E.twitch = rnd(2, 5); }
-  e.ears.forEach((ear, i) => { ear.rotation.z = (i ? 1 : -1) * E.ears[i].step(dt, e.mood === 'oops' ? -0.3 : e.mood === 'yay' ? 0.18 : 0); });
+  if (!E.bare) e.ears.forEach((ear, i) => { ear.rotation.z = (i ? 1 : -1) * E.ears[i].step(dt, e.mood === 'oops' ? -0.3 : e.mood === 'yay' ? 0.18 : 0); });
   const lid = t % 3.7 < 0.13 ? 0.12 : squint;
   for (const x of e.eyes) {
     x.scale.y = x.userData.h * lid;
@@ -578,7 +675,9 @@ function updateElf(dt, t) {
 }
 
 /* ---------- Santa ---------- */
-const C = { sq: new Spring(220, 9), beard: new Spring(65, 5), beardX: new Spring(65, 5), bob: new Spring(40, 2.3), az: [new Spring(120, 10, -0.3), new Spring(120, 10, 0.3)], x: 7, phase: 0, step: 0 };
+const C = { sq: new Spring(220, 9), beard: new Spring(65, 5), beardX: new Spring(65, 5), bob: new Spring(40, 2.3), az: [new Spring(120, 10, -0.3), new Spring(120, 10, 0.3)], x: 7, phase: 0, step: 0, yaw: new Spring(26, 9), nod: new Spring(40, 11) };
+/** Which way Santa has turned: yaw in radians (negative = towards the left), nod (negative = looking up). */
+export function santaLooks(yaw, nod = 0) { C.yaw.to = yaw; C.nod.to = nod; }
 function updateSanta(dt, t) {
   const s = room.santa;
   if (!s.root.visible) { C.x = s.root.position.x; return; }
@@ -601,7 +700,10 @@ function updateSanta(dt, t) {
   s.root.rotation.z = lean;
   squashScale(s.root, C.sq.step(dt, happy ? Math.sin(t * 12) * 0.035 : Math.sin(t * 2.2) * 0.008));   // ho ho ho
   s.head.rotation.z = Math.sin(t * 1.6) * 0.06 + (happy ? Math.sin(t * 6) * 0.08 : 0);
-  s.head.rotation.x = happy ? -0.1 : 0;
+  const yaw = C.yaw.step(dt);
+  s.root.rotation.y = yaw * 0.62;
+  s.head.rotation.y = yaw * 0.38;
+  s.head.rotation.x = C.nod.step(dt) + (happy ? -0.1 : 0);
   const up = happy ? 2.5 + Math.sin(t * 12) * 0.2 : 0.3 + Math.sin(C.phase) * 0.35 * walk;
   s.arms.forEach((a, i) => { a.rotation.z = C.az[i].step(dt, i ? up : -up); });
   s.beard.rotation.z = C.beard.step(dt, -s.head.rotation.z * 0.5 - lean * 1.2);
@@ -609,6 +711,38 @@ function updateSanta(dt, t) {
   s.bobble.rotation.z = C.bob.step(dt, Math.sin(t * 1.9) * 0.12 - lean * 2);
   const lid = happy ? 0.4 : (t + 1.3) % 4.3 < 0.13 ? 0.12 : 1;
   for (const x of s.eyes) x.scale.y = x.userData.h * lid;
+}
+
+/* ---------- Ruth ---------- */
+const D = { x: 0, phase: 0, sq: new Spring(220, 10), yaw: new Spring(40, 10), az: [new Spring(110, 11, -0.2), new Spring(110, 11, 0.2)], ax: [new Spring(110, 11), new Spring(110, 11)], pose: '' };
+/** The way in: round the presents, behind the elf, up to the window. 0 = out of sight, 1 = there. */
+export function ruthWalks(k) {
+  const end = view.portrait ? -0.62 : -0.86, path = [[-5, -0.1], [-3.2, -0.2], [-2.75, -0.7], [-2.2, -1.45], [end, -1.5]], p = room.ruth.root.position;
+  const curve = new THREE.CatmullRomCurve3(path.map(([x, z]) => V(x, 0, z))).getPointAt(clamp(k, 0, 1));
+  room.ruth.root.visible = true;
+  p.x = curve.x;
+  p.z = curve.z;
+}
+/** yaw: which way she faces. pose: '' or 'pull' (both hands on the cord). */
+export function ruthDoes(yaw, pose = '') { D.yaw.to = yaw; D.pose = pose; }
+function updateRuth(dt, t) {
+  const r = room.ruth, p = r.root.position;
+  if (!r.root.visible) { D.x = p.x; return; }
+  const dx = p.x - D.x, walk = Math.min(1, Math.abs(dx) / Math.max(dt, 1e-4) / 0.8), pull = D.pose === 'pull';
+  D.x = p.x;
+  D.phase += Math.min(0.3, Math.abs(dx) * 6);
+  p.y = -0.12 + Math.abs(Math.sin(D.phase)) * 0.05 * walk;
+  r.root.rotation.y = D.yaw.step(dt);
+  r.root.rotation.z = Math.sin(D.phase) * 0.045 * walk;
+  squashScale(r.root, D.sq.step(dt, Math.sin(t * 2.1) * 0.007));
+  r.head.rotation.z = Math.sin(t * 1.3) * 0.04;
+  r.head.rotation.x = pull ? -0.18 : 0.04;
+  r.arms.forEach((a, i) => {
+    a.rotation.z = D.az[i].step(dt, (i ? 1 : -1) * (pull ? 0.12 : 0.16 + 0.05 * walk));
+    a.rotation.x = D.ax[i].step(dt, pull ? -2.55 + Math.sin(t * 9 + i * Math.PI) * 0.3 : walk > 0.2 ? Math.sin(D.phase + i * Math.PI) * 0.4 : -0.62);
+  });
+  const lid = (t + 2.2) % 4.1 < 0.13 ? 0.12 : 1;
+  for (const x of r.eyes) x.scale.y = x.userData.h * lid;
 }
 
 /* ---------- presents that hop for joy ---------- */
@@ -646,6 +780,7 @@ export function update(dt, t, beltSpeed) {
   room.slats.position.x = beltPos;
   updateElf(dt, t);
   updateSanta(dt, t);
+  updateRuth(dt, t);
   updatePresents(dt);
   updateBelt(dt, t, beltSpeed);
   wobble(room.toyRig, toyW, dt);
@@ -653,7 +788,7 @@ export function update(dt, t, beltSpeed) {
   const g = gulp.step(dt, 0);
   room.chute.scale.set(1 + g, 1 - g * 0.7, 1 + g);
   room.chute.rotation.z = swingC.step(dt, 0) * 0.12;
-  for (const m of photos) m.rotation.z = m.userData.tilt + m.userData.swing.step(dt, 0);
+  for (const m of photos) { m.rotation.z = m.userData.tilt + m.userData.swing.step(dt, 0); if (m.userData.turn) m.rotation.y = m.userData.turn.step(dt); }
   party = Math.max(0, party - dt);
   alarm = Math.max(0, alarm - dt * 1.3);
   lightMood.party.value = Math.min(1, party);
@@ -661,7 +796,7 @@ export function update(dt, t, beltSpeed) {
   if (dimK !== dimTo) { dimK += clamp(dimTo - dimK, -dt * 0.8, dt * 0.8); lights(); }
 
   smoke -= dt;
-  if (smoke <= 0) { smoke = 0.42; fx.puff(CHIMNEY[0], CHIMNEY[1], CHIMNEY[2], 1, 0xd5def2, { size: 0.085, power: 0.05, rise: 0.2, life: 2.6 }); }
+  if (smoke <= 0 && room.window.night.visible) { smoke = 0.42; fx.puff(CHIMNEY[0], CHIMNEY[1], CHIMNEY[2], 1, 0xd5def2, { size: 0.085, power: 0.05, rise: 0.2, life: 2.6 }); }
   glint -= dt;
   if (glint <= 0) { glint = rnd(0.2, 0.5); const [x, y, z] = GLINTS[(Math.random() * GLINTS.length) | 0](); fx.sparks(x, y, z, 1, 0xffe8a8, { power: 0, size: 0.17, gravity: 0, up: 0, life: 0.7, spread: 0.02 }); }
 
@@ -694,7 +829,13 @@ export function setBloom(on) {
 }
 export async function warmUp() {
   boxPictures().forEach((t) => renderer.initTexture(t));
+  // the last scene is out of sight for most of the game: build its shaders now, so the curtain never stutters
+  const { day, blind } = room.window;
+  takePicture();
+  day.visible = blind.visible = room.ruth.root.visible = true;
   await renderer.compileAsync(scene, camera);
+  render();
+  day.visible = blind.visible = room.ruth.root.visible = false;
   render();
 }
 export const count = () => scene.children.length;   // for the tests

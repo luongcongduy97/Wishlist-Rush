@@ -34,6 +34,21 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 #l-text b { color: var(--red); font-weight: 700; }
 #l-text s { opacity: .5; text-decoration-thickness: 3px; }
 .from { text-align: right; font-size: 17px; margin-top: 10px; }
+#l-from s { opacity: .45; text-decoration-thickness: 2px; }
+.mark { position: absolute; right: 60px; top: 9px; width: 52px; height: 52px; display: grid; place-content: center; text-align: center; border: 2px solid; border-radius: 50%; color: #6d5a86; opacity: .5; transform: rotate(-13deg); line-height: 1.05; mix-blend-mode: multiply; }
+.mark::before { content: ""; position: absolute; inset: 3px; border: 1px dashed; border-radius: 50%; }
+.mark::after { content: ""; position: absolute; right: 52px; top: 12px; width: 46px; height: 28px; background: repeating-linear-gradient(transparent 0 6px, currentColor 6px 8px); -webkit-mask: linear-gradient(90deg, #0000, #000); mask: linear-gradient(90deg, #0000, #000); }
+.mark span { font-size: 9px; letter-spacing: .02em; white-space: nowrap; } .mark b { font-size: 15px; }
+.letter.photo { background: linear-gradient(#fffdf6, #f3e8d2); border-radius: 5px; padding-top: 18px; } .letter.photo::before, .letter.calendar::before { display: none; }
+.letter.photo { display: flex; flex-direction: column; } .letter.photo #l-list { order: -1; margin-bottom: 12px; }
+.pic { width: 100%; background: radial-gradient(circle at 50% 40%, #ffe6c4, #ffcf96); border-radius: 3px; box-shadow: inset 0 0 0 1px #0002; } .pic img { display: block; width: min(62%, 200px); margin: 0 auto; }
+.letter.photo .hi { font-size: 21px; opacity: 1; }
+.letter.calendar { text-align: center; padding: 0 0 18px; display: flex; flex-direction: column; background: linear-gradient(#fffefa, #f7edd9); border-radius: 12px; } .letter.calendar #l-list { order: -1; }
+.page { width: 100%; display: flex; flex-direction: column; animation: tear .8s backwards ease-out; }
+.page span { padding: 12px 0 9px; background: linear-gradient(#e5475a, var(--red)); color: #fff; font-size: 26px; letter-spacing: .08em; text-transform: uppercase; }
+.page b { font-size: clamp(84px, 10vw, 140px); line-height: 1.12; } .page i { font-style: normal; font-size: 19px; opacity: .65; }
+@keyframes tear { from { opacity: 0; translate: 0 -40px; rotate: x -80deg; } }
+.letter.calendar #l-text { margin: 14px 18px 0; color: #3d5aa8; }
 #l-list { list-style: none; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
 .slot { width: min(84px, (100% - 16px) / 3); height: 92px; border-radius: 14px; border: 3px dashed #cdb48b; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 13px; line-height: 1.1; position: relative; }
 .slot img { width: 60px; height: 60px; }
@@ -50,6 +65,8 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 .wish.ok .tick { background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='m5 13 5 5 11-11' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 #ask { pointer-events: auto; width: 100%; margin-top: 14px; padding: 14px 10px; border-radius: 14px; background: var(--green); color: #fff; font-size: 18px; box-shadow: 0 5px 0 #1d6636; animation: nudge 1.2s infinite; }
 @keyframes nudge { 50% { transform: scale(1.04); } }
+#skip { position: fixed; z-index: 5; right: 76px; top: max(15px, env(safe-area-inset-top)); padding: 9px 18px 10px; border-radius: 99px; background: #4a2430c0; color: #fff; font-size: 15px; box-shadow: 0 0 0 2px #fff4; }
+#skip:hover { background: var(--ink); }
 #timer { position: absolute; left: 0; right: 0; top: 0; height: 12px; background: #e9d6b0; }
 #time { display: block; height: 100%; background: repeating-linear-gradient(115deg, #ffffff55 0 8px, transparent 8px 18px) 0 0 / 40px 100%, linear-gradient(#4fc06c, var(--green)); transform-origin: left; animation: march .8s linear infinite; }
 #timer.low { height: 14px; }
@@ -90,6 +107,10 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 .say span { font-size: 21px; line-height: 1.25; display: block; }
 .say.bad { background: linear-gradient(#ffeae6, #ffd2cc); } .say.bad b { color: var(--red); }
 .say.on.bad { animation: shake .45s .1s; }
+/* the last scene is told like a film: no cookies, and the words along the bottom */
+#cookies, .hud-r { transition: opacity .6s; } .story :is(#cookies, .hud-r) { opacity: 0; }
+.story .say { left: calc(50% + clamp(125px, 15.5vw, 220px)); top: auto; bottom: 7%; translate: -50% 0; width: max-content; max-width: min(620px, 62vw); padding: 13px 26px 16px; border-radius: 22px; text-align: center; transform: translateY(24px); transform-origin: center bottom; }
+.story .say.on { transform: none; } .story .say span { font-size: clamp(19px, 2vw, 26px); }
 .hint { position: fixed; z-index: 4; left: calc(50% + clamp(125px, 15.5vw, 220px)); bottom: max(10px, env(safe-area-inset-bottom)); transform: translate(-50%, 90px); padding: 10px 24px; border-radius: 99px; background: linear-gradient(#5e3040, var(--ink)); color: #fff; font-size: 21px; white-space: nowrap; pointer-events: none; transition: transform .5s var(--spring); box-shadow: 0 0 0 2px #ffd23f90, 0 6px 18px #0006; }
 .hint.on { transform: translate(-50%, 0); animation: glowing 1.3s ease-in-out infinite; }
 @keyframes glowing { 50% { box-shadow: 0 0 0 4px var(--gold), 0 0 24px #ffd23fb0; } }
@@ -168,22 +189,28 @@ dialog::backdrop { background: #000a; -webkit-backdrop-filter: blur(4px); backdr
 dialog[open] { animation: openup .5s var(--spring); }
 @keyframes openup { from { opacity: 0; scale: .8; translate: 0 30px; } }
 dialog h2 { font-size: 30px; margin: 0 0 10px; } dialog p { margin-bottom: 13px; } dialog .big { font-size: 20px; margin-top: 10px; }
-body:not(.playing) :is(.hud, #letter-zone, .say, .hint) { visibility: hidden; }
+body:not(.playing) :is(.hud, #letter-zone, .say, .hint, #skip) { visibility: hidden; }
 
 .portrait #letter-zone { right: 0; bottom: auto; width: auto; height: min(41vh, 340px); padding: calc(max(10px, env(safe-area-inset-top)) + 50px) 12px 0; align-items: flex-start; }
 .portrait .letter { padding: 20px 16px 10px; }
 .portrait #l-text { font-size: clamp(16px, 4.5vw, 22px); line-height: 1.3; margin: 0 0 8px; }
 .portrait .hi { font-size: 15px; } .portrait .from { font-size: 14px; margin-top: 4px; }
+.portrait .mark { right: 46px; top: 3px; width: 36px; height: 36px; border-width: 1.5px; } .portrait .mark span { font-size: 6px; } .portrait .mark b { font-size: 10.5px; } .portrait .mark::after { right: 33px; top: 3px; }
+.portrait .letter.photo { display: grid; grid-template-columns: 96px 1fr; column-gap: 14px; align-items: center; } .portrait .letter.photo #l-list { grid-row: 1 / 4; margin: 0; } .portrait .pic img { width: 100%; } .portrait .letter.photo .hi { font-size: 17px; }
+.portrait .page span { font-size: 18px; padding: 6px 0 4px; } .portrait .page b { font-size: 66px; line-height: 1.05; } .portrait .page i { font-size: 15px; } .portrait .letter.calendar { padding: 0 0 10px; } .portrait .letter.calendar #l-text { margin-top: 4px; }
 .portrait .slot { width: 78px; height: 74px; font-size: 12px; } .portrait .slot img { width: 46px; height: 46px; }
 .portrait .hud { left: 12px; right: 12px; } .portrait #cookies svg { width: 30px; height: 30px; }
 .portrait .stats { gap: 10px 22px; } .portrait .stats b { font-size: 25px; } .portrait .hud-r b { font-size: 20px; } .portrait .hud-r span { font-size: 12px; }
 .portrait .say { left: 12px; top: calc(min(41vh, 340px) + 8px); max-width: calc(100vw - 24px); } .portrait .say span { font-size: 18px; }
 .portrait .hint { left: 50%; font-size: 18px; }
+.portrait.story .say { left: 50%; top: auto; bottom: 9%; max-width: calc(100vw - 24px); } .portrait.story .say span { font-size: 19px; }
 @media (max-height: 640px) and (orientation: landscape) { .hint { font-size: 17px; padding: 4px 18px; bottom: 6px; } .slot { font-size: 12px; } }
 @media (max-height: 640px) { .screen { gap: 10px; } #end-toys figure { width: 60px; } #end-toys { max-width: 900px; gap: 6px; } .big { padding: 9px 36px 11px; font-size: 22px; } .stats b { font-size: 24px; } h2 { font-size: 34px; } .screen p { font-size: 17px; } }
 @media (max-height: 460px) and (orientation: landscape) {
   .screen { gap: 6px; padding: 8px 14px; } .screen p { font-size: 14px; } h2 { font-size: 24px; } #end-toys figure { width: 45px; padding: 3px; } figcaption { font-size: 10px; } .menu button { padding: 6px 14px; font-size: 14px; } #pause-btn { width: 40px; height: 40px; } .vols label { font-size: 15px; } .vols { gap: 0; }
   .letter { padding: 18px 14px 8px; } .letter::before { width: 34px; height: 29px; top: 1px; } #l-text { font-size: 15px; line-height: 1.3; margin: 0 0 6px; } .hi { font-size: 13px; } .from { font-size: 13px; margin-top: 4px; }
+  .mark { right: 42px; top: 8px; width: 40px; height: 40px; } .mark span { font-size: 6.5px; } .mark b { font-size: 11px; } .mark::after { right: 36px; top: 6px; }
+  .letter.photo .hi { font-size: 15px; } .pic img { width: 96px; } .page span { font-size: 16px; padding: 5px 0 4px; } .page b { font-size: 60px; line-height: 1.05; } .page i { font-size: 13px; } .letter.calendar { padding: 0 0 8px; }
   .slot { height: 66px; font-size: 11px; border-width: 2px; } .slot img { width: 40px; height: 40px; }
   #cookies svg { width: 26px; height: 26px; } .say { top: 56px; } .say span { font-size: 16px; } .hint { font-size: 14px; bottom: 4px; padding: 2px 14px; }
 }

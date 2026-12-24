@@ -45,5 +45,5 @@ await Promise.all([
   game(1, { stop: 'built', stopWish: 6, hold: 0.62 }, 2600),
   game(2, { stop: 'pick', stopWish: 9, hold: 3.4, read: 9 }, 2600),
 ]);
-await Promise.all([game(3, { stop: 'santa-given', hold: 2.4, gift: 'cocoa' }, 2600), game(4, { gift: 'hug' }, 10000)]);
+await Promise.all([game(3, { stop: 'santa-given', hold: 2.4, gift: 'cocoa' }, 2600), game(4, { stop: 'santa-pick', hold: 6.5, gift: 'hug' }, 2600)]);   // (the end screen would give the story away)
 await browser.close();

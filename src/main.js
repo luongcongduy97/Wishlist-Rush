@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import * as S from './scene.js';
 import { PARTS, TOY_PARTS, layout } from './parts.js';
-import { WISHES, ACTS, WRONG, LATE, SANTA, RANKS } from './wishes.js';
+import { WISHES, ACTS, WRONG, LATE, SANTA, STORY, RANKS } from './wishes.js';
 import * as A from './audio.js';
 import * as U from './ui.js';
 import { logo } from './logo.js';
@@ -35,6 +35,39 @@ function runJobs() {
     if (k < 1) jobs.push(j); else j.done?.();
   }
 }
+
+/* ---------- scenes: lines and actions, one after another. A tap brings the next line. ---------- */
+const VOICE = { Santa: 'santa', Harold: 'santa', 'Mrs. Claus': 'old', Ruth: 'old' };
+const readTime = (text) => clamp(1.15 + text.length * 0.043, 1.5, 4);
+let reel = null;
+// steps: [who, line, seconds if it needs a pause] · { sec, run } · { ask, state, run }: a button that has to be pressed
+// tail: how much of the last line's time to wait before moving on (the bubble itself stays up)
+function playScene(steps, done, tail = 1) { reel = { steps, done, tail, i: 0, from: now, until: now, line: false }; }
+function runScene() {
+  while (reel && now >= reel.until) {
+    const r = reel, s = r.steps[r.i++];
+    if (!s) { reel = null; r.done?.(); return; }
+    r.from = now;
+    r.line = Array.isArray(s);
+    if (r.line) {
+      const [who, text, sec = readTime(text)] = s;
+      say(who, text, false, sec + 0.25);
+      A.speak(VOICE[who], text);
+      r.until = now + sec * (r.i === r.steps.length ? r.tail : 1);
+    } else if (s.ask) {
+      r.until = Infinity;
+      G.state = s.state;
+      offer(s.ask, () => { r.until = now; s.run?.(); });
+    } else {
+      r.until = now + s.sec;
+      s.run?.();
+    }
+  }
+}
+function nudge() { if (reel?.line && now - reel.from > 0.35) reel.until = now; }
+let answer = null;
+function offer(text, fn) { const a = $('ask'); a.textContent = `“${text}”`; a.hidden = false; answer = fn; }
+function press() { const fn = answer; answer = null; $('ask').hidden = true; A.play('cookie'); fn?.(); }
 
 /* ---------- state ---------- */
 const G = { state: 'boot', wish: -1, done: [], cookies: MAX_COOKIES, score: 0, streak: 0, granted: 0, wrong: 0, worst: null, got: [], time: 0, left: 0, taps: 0, gift: null, lock: 0, seen: false };
@@ -109,7 +142,8 @@ function showLetter(w) {
   L.className = 'letter in' + (w.santa ? ' santa' : '');
   $('l-hi').textContent = w.santa ? 'Dear elf,' : 'Dear Santa,';
   rich($('l-text'), w.text, 0.045);
-  $('l-from').textContent = w.santa ? 'S. Claus, age 1,756' : `${w.name}, ${w.who ? w.who + ', ' : ''}age ${w.age}`;
+  rich($('l-from'), w.santa ? SANTA.from : `${w.name}, ${w.who ? w.who + ', ' : ''}age ${w.age}`, 0);
+  postmark(w.mark);
   const list = $('l-list');
   list.textContent = '';
   if (w.santa) {
@@ -127,6 +161,23 @@ function showLetter(w) {
   $('l-stamp').className = 'stamp';
   $('ask').hidden = true;
   $('timer').hidden = !w.time;
+}
+function postmark(mark) {
+  const m = $('l-mark');
+  m.hidden = !mark;
+  m.textContent = '';
+  if (mark) m.append(el('span', '', mark[0]), el('b', '', mark[1]));
+}
+// other things that turn up where the letters do: the back of a photo, a page of the calendar
+function showCard(cls, hi, text, from, ...items) {
+  $('letter').className = 'letter in ' + cls;
+  $('l-hi').textContent = hi;
+  rich($('l-text'), text, 0.05);
+  $('l-from').textContent = from;
+  $('l-list').replaceChildren(...items);
+  $('l-stamp').className = 'stamp';
+  $('timer').hidden = $('ask').hidden = true;
+  postmark(null);
 }
 const img = (p) => { const i = new Image(); i.src = urls[p]; i.alt = ''; i.draggable = false; return i; };
 function tick(p) {
@@ -192,7 +243,7 @@ function screen(id) {
 /* ---------- menu, pause, sound settings ---------- */
 function reset() {
   jobs = [];
-  sayJob = null;
+  sayJob = reel = answer = null;
   wish = null;
   clearToy();
   clearBelt();
@@ -203,6 +254,7 @@ function reset() {
   belt.on = true;
   belt.queue = null;
   S.calmDown();
+  A.birds(false);
   setPaused(false);
   $('say').className = 'say';
   $('letter').className = 'letter';
@@ -210,6 +262,8 @@ function reset() {
   $('vignette').className = '';
   $('banner').className = 'banner';
   $('pop').className = '';
+  $('ask').hidden = $('skip').hidden = true;
+  document.body.classList.remove('story');
   hint('');
 }
 function toTitle() {
@@ -266,28 +320,37 @@ function nextWish() {
   const w = WISHES[G.wish], newAct = G.wish === 0 || WISHES[G.wish - 1].act !== w.act;
   wish = w;
   G.state = 'intro';
-  let wait = 0;
   if (newAct) {
-    const act = ACTS[w.act];
+    const act = ACTS[w.act], lines = [...act.open];
     banner(act.title, act.sub);
     A.play('act');
     A.setMusic('jingle', { bpm: act.bpm, key: act.key, level: w.act });
-    if (G.wish && G.cookies < MAX_COOKIES) { G.cookies++; after(0.5, () => { say('Mrs. Claus', 'Fresh cookie. Do not waste it.', false); A.play('cookie'); A.speak('old', 'Fresh cookie. Do not waste it.'); }); }
-    wait = 1.5;
-  }
+    if (G.wish && G.cookies < MAX_COOKIES) { G.cookies++; after(0.5, () => A.play('cookie')); lines.unshift(['Mrs. Claus', 'Fresh cookie. Do not waste it.']); }
+    after(1.55, () => playScene(lines, openLetter, 0.6));
+  } else openLetter();
   hud();
   belt.target = w.speed;
-  after(wait, () => {
-    showLetter(w);
-    A.play('letter');
-    belt.since = 2;
-    after(0.35, () => {
-      G.state = 'pick';
-      G.time = G.left = w.time;
-      if (G.wish === 0) hint('Tap the parts on the list');
-      else if (G.wish === WISHES.findIndex((x) => x.clue === 'riddle')) hint('Work out what they mean');
-    });
+}
+function openLetter() {
+  showLetter(wish);
+  A.play('letter');
+  belt.since = 2;
+  after(0.35, () => {
+    G.state = 'pick';
+    G.time = G.left = wish.time;
+    if (G.wish === 0) hint('Tap the parts on the list');
+    else if (G.wish === WISHES.findIndex((x) => x.clue === 'riddle')) hint('Work out what they mean');
   });
+}
+// The parcel is gone: whoever is in the workshop has something to say about it, then the next letter comes.
+function between(w) {
+  const next = WISHES[G.wish + 1], full = !next || next.act !== w.act || w.hush;   // a banner is about to cover the bubble, or the line needs room
+  if (w.hush) A.setDuck(0.2);
+  playScene(w.then, () => {
+    if (w.hush) A.setDuck(1);
+    $('letter').className = 'letter out';
+    after(0.3, nextWish);
+  }, full ? 1 : 0.62);
 }
 function choose(it) {
   if (G.state === 'santa-pick') return chooseGift(it);
@@ -381,7 +444,14 @@ function late() {
   voice(wish, line, 0.9);
   hint('');
   if (G.cookies <= 0) return lose();
-  after(1.6, () => { clearToy(); S.actors.box.root.visible = false; $('letter').className = 'letter out'; after(0.3, nextWish); });
+  const w = wish;
+  after(1.6, () => {
+    clearToy();
+    S.actors.box.root.visible = false;
+    if (w.hush) return between(w);
+    $('letter').className = 'letter out';
+    after(0.3, nextWish);
+  });
 }
 function lose() {
   G.state = 'over';
@@ -479,8 +549,7 @@ function send() {
   say(w.name, w.yes, false, 2);
   voice(w, w.yes, 0.5);
   hud();
-  after(1.35, () => { $('letter').className = 'letter out'; });
-  after(1.65, nextWish);
+  after(1.8, () => between(w));
 }
 
 /* ---------- the last letter ---------- */
@@ -493,26 +562,27 @@ function santaLetter() {
   A.setMusic(null);
   A.play('act');
   banner('Midnight', 'All done! ...Wait. One more letter.');
-  after(2.6, () => {
+  after(2.0, () => A.play('bird'));   // one bird, in the middle of a December night
+  after(3.2, () => {
     belt.target = 0;
     clearBelt();
     A.play('letter');
     A.setMusic('silent', { bpm: 76 });
-    showLetter({ santa: true, text: SANTA.text, time: 0 });
-    after(1.8, () => { G.state = 'santa-ask'; const a = $('ask'); a.textContent = `“${SANTA.ask}”`; a.hidden = false; });
+    showLetter({ santa: true, text: SANTA.text, mark: SANTA.mark, time: 0 });
+    after(1.8, () => { G.state = 'santa-ask'; offer(SANTA.ask, askSanta); });
   });
 }
-function askSanta() {
-  if (G.state !== 'santa-ask') return;
-  G.state = 'santa-asked';
-  $('ask').hidden = true;
-  $('l-list').firstChild.classList.add('ok');
-  A.play('cookie');
+function santaEnters() {
   after(0.2, () => A.play('step'));
   const s = S.actors.santa.root, x0 = S.view.right + 1.5;
   s.visible = true;
   s.position.x = x0;
   tween(1.5, (e) => { s.position.x = x0 + (santaX() - x0) * e; }, ease.out);
+}
+function askSanta() {
+  G.state = 'santa-asked';
+  $('l-list').firstChild.classList.add('ok');
+  santaEnters();
   const elf = S.actors.elf.root, e0 = elf.position.x;
   tween(1.1, (e) => { elf.position.x = e0 + (-santaX() - e0) * e; }, ease.io);
   after(1.7, () => santaSays(SANTA.asked[0], 1.6));
@@ -560,24 +630,121 @@ function giveSanta() {
     santaSays(SANTA.yes[G.gift], 4.2);
     A.play('gift');
   });
-  after(5.8, () => {
-    G.state = 'end';
-    saveBest();
-    $('end-line').textContent = SANTA.end[G.gift];
-    stats($('end-stats'));
-    U.rain(5);
-    $('end-stats').firstChild.firstChild.textContent = `${G.granted} of ${WISHES.length + 1}`;
-    $('end-rank').textContent = `Your new job title: ${RANKS[G.cookies]}`;
-    const row = $('end-toys');
-    row.textContent = '';
-    [...WISHES.map((w, i) => ['toy' + i, w.name, G.done.includes(i)]), [G.gift, 'Santa', true]].forEach(([k, name, ok], n) => {
-      const f = el('figure', ok ? '' : 'missed');
-      f.style.animationDelay = `${0.2 + n * 0.09}s`;
-      f.append(img(k), el('figcaption', '', name));
-      row.append(f);
-    });
-    screen('end');
+  after(5.6, truth);
+}
+
+/* ---------- the truth (the whole story is in STORY.md) ---------- */
+function truth() {
+  const T = STORY, santa = S.actors.santa, sx = santaX(), wall = S.photoSpot(0);
+  if (A.save.seen) $('skip').hidden = false;   // only for people who have seen it
+  G.state = 'santa-wall';
+  playScene([
+    // he looks at the first photo on the wall
+    { sec: 1.5, run() {
+      document.body.classList.add('story');
+      belt.target = 0;
+      santa.mood = 'idle';
+      const t = S.actors.toy, from = t.position.clone(), to = new THREE.Vector3(0.52, S.BENCH_Y, 0.12);   // the present goes on the bench, out of the way
+      tween(0.9, (e, k) => { t.position.lerpVectors(from, to, e); t.position.y += Math.sin(k * Math.PI) * 0.35; t.scale.setScalar(1 - 0.4 * e); }, ease.io);
+      const elf = S.actors.elf.root, e0 = elf.position.x;
+      if (!S.view.portrait) tween(1.2, (e) => { elf.position.x = e0 + (-1.95 - e0) * e; }, ease.io);
+      if (!G.done.includes(0)) S.addPhoto(0, pics.toy0, WISHES[0].name);
+      S.santaLooks(-1.15, -0.16);
+      S.elfLooks(wall[0], wall[1] - 0.6);
+      S.turnPhoto(0);
+      A.play('paper');
+    } },
+    ...T.wall,
+    { sec: 1.1, run() { S.santaLooks(-0.95, 0.04); S.elfLooks(sx, 2.2); } },
+    T.name,
+    { ask: T.here, state: 'santa-lily', run() { G.state = 'santa-wall'; S.bareHead(true); A.play('hat'); } },
+    { sec: 1.2 },
+    { sec: 5, run() {
+      const pic = el('li', 'pic');
+      pic.append(img('toy0'));
+      showCard('photo', T.photo.title, T.photo.text, T.photo.from, pic);
+      S.turnPhoto(0);
+      A.play('paper');
+    } },
+    T.found,
+    // the snow stops in mid-air: it was a picture all along
+    { sec: 1.4, run() { S.windowView('picture'); S.santaLooks(-0.5, -0.05); S.elfLooks(-0.4, 2.2); } },
+    T.snow,
+    { sec: 2.1, run() { S.ruthDoes(1.2); tween(2, (e) => S.ruthWalks(e), ease.io); } },
+    { sec: 0.4, run() { S.ruthDoes(0.35); S.elfLooks(-0.6, 2); } },
+    T.noSnow,
+    { sec: 0.7, run() { S.ruthDoes(2.5, 'pull'); } },
+    { sec: 2.6, run() {
+      A.setMusic(null);
+      A.play('blind');
+      tween(2, (e) => S.rollUp(e), ease.io);
+      tween(2.6, (e) => S.setDay(e), ease.io);
+      after(1, () => A.birds(true));
+    } },
+    { sec: 3.4, run() {
+      G.state = 'santa-june';
+      S.ruthDoes(0.3);
+      S.elfLooks(sx, 2.1);
+      const page = el('li', 'page');
+      page.append(el('span', '', T.day.month), el('b', '', T.day.date), el('i', '', T.day.week));
+      showCard('calendar', '', T.day.note, '', page);
+      A.play('paper');
+    } },
+    ...T.june, ...T.gift[G.gift], ...T.thanks,
+    { sec: 0.5, run: evening },
+    { sec: 1.6 },
+    { sec: 1.8, run() { showLetter({ santa: true, text: SANTA.text, mark: T.evening.mark, time: 0 }); A.play('letter'); } },
+    { sec: 1.7, run: santaEnters },
+    ...T.again,
+    { ask: T.ask, state: 'santa-again', run() { G.state = 'santa-evening'; $('l-list').firstChild.classList.add('ok'); U.sparkle($('l-list').firstChild, 14); } },
+    ...T.asked,
+    { ask: T.promise, state: 'santa-promise', run() { G.state = 'santa-evening'; santa.mood = 'happy'; S.mood('yay'); S.hearts(); A.play('gift'); } },
+    { sec: 2.2 },
+  ], finish);
+}
+// The next night: the sheet comes down, the hat goes back on, and he remembers none of it.
+function evening() {
+  const T = STORY.evening;
+  G.state = 'santa-evening';
+  banner(T.title, T.sub);
+  A.play('act');
+  A.birds(false);
+  after(0.4, () => {
+    clearToy();
+    $('letter').className = 'letter';
+    $('say').className = 'say';
+    S.actors.santa.root.visible = false;
+    S.santaLooks(0);
+    S.elfLooks(null);
+    S.bareHead(false);
+    S.windowView('winter');
+    S.setDay(0);
+    S.setMood(1);
+    A.setMusic('silent', { bpm: 72 });
   });
+}
+function finish() {
+  reel = null;
+  jobs = [];
+  G.state = 'end';
+  A.birds(false);
+  A.save.seen = 1;
+  A.store();
+  saveBest();
+  $('end-line').textContent = SANTA.end[G.gift];
+  stats($('end-stats'));
+  U.rain(5);
+  $('end-stats').firstChild.firstChild.textContent = `${G.granted} of ${WISHES.length + 1}`;
+  $('end-rank').textContent = `Your new job title: ${RANKS[G.cookies]}`;
+  const row = $('end-toys');
+  row.textContent = '';
+  [...WISHES.map((w, i) => ['toy' + i, w.name, G.done.includes(i)]), [G.gift, 'Grandpa', true]].forEach(([k, name, ok], n) => {
+    const f = el('figure', ok ? '' : 'missed');
+    f.style.animationDelay = `${0.2 + n * 0.09}s`;
+    f.append(img(k), el('figcaption', '', name));
+    row.append(f);
+  });
+  screen('end');
 }
 
 /* ---------- input ---------- */
@@ -600,7 +767,7 @@ function move(e) {
 function down(e) {
   S.pointer(e.clientX, e.clientY);
   if (paused || !document.body.classList.contains('playing') || e.button > 0 || e.target?.closest?.('button, .screen')) return;
-  if (G.state === 'pick' || G.state === 'santa-pick') { const it = hit(e.clientX, e.clientY); if (it) choose(it); } else tapStage();
+  if (G.state === 'pick' || G.state === 'santa-pick') { const it = hit(e.clientX, e.clientY); if (it) choose(it); } else if (reel) nudge(); else tapStage();
 }
 
 /* ---------- arrow over the first letter's parts ---------- */
@@ -617,6 +784,7 @@ let last = 0, slow = 0, frames = 0, crawl = 0, crawled = 0;
 function step(dt) {
   now += dt;
   runJobs();
+  runScene();
   updateBelt(dt);
   if (G.time && (G.state === 'pick' || G.state === 'built' || G.state === 'wrap' || G.state === 'send')) {
     if (G.state !== 'built') G.left -= dt;
@@ -696,12 +864,13 @@ async function boot() {
   for (const id of ['quit', 'over-menu', 'end-menu']) $(id).onclick = toTitle;
   $('pause-btn').onclick = () => { if (canPause()) setPaused(true); };
   $('resume').onclick = () => setPaused(false);
-  $('ask').onclick = askSanta;
+  $('ask').onclick = press;
+  $('skip').onclick = finish;
   for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => $(b.dataset.open).showModal();
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
   sliders();
   toTitle();
-  if (/[?&]test\b/.test(location.search)) window.__wr = { G, belt, S, start, choose, tapStage, askSanta, needed, WISHES, speed: 1, step, down, toTitle, audio: A, now: () => now, screenOf: (i) => S.screenOf(i.root, 0.45), get wish() { return wish; }, get paused() { return paused; } };
+  if (/[?&]test\b/.test(location.search)) window.__wr = { G, belt, S, start, choose, tapStage, needed, WISHES, speed: 1, step, down, toTitle, audio: A, now: () => now, screenOf: (i) => S.screenOf(i.root, 0.45), get wish() { return wish; }, get paused() { return paused; } };
   r.setAnimationLoop(frame);
 }
 boot().catch((e) => {

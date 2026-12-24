@@ -5,7 +5,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, uniform, vec2, vec3, vec4, float, step, smoothstep, clamp, max, min, exp, sin, cos, mix, length, dot, uv, positionLocal, atan, abs, pow, fract } from 'three/tsl';
 import { BELT_Y, BELT_Z, BENCH_Y } from './room.js';
 
-const U = { t: uniform(0), cr: uniform(new THREE.Vector3(1, 0, 0)), cu: uniform(new THREE.Vector3(0, 1, 0)), night: uniform(0) };
+const U = { t: uniform(0), cr: uniform(new THREE.Vector3(1, 0, 0)), cu: uniform(new THREE.Vector3(0, 1, 0)), night: uniform(0), day: uniform(0) };
 const tint = new THREE.Color(), rnd = (a, b) => a + Math.random() * (b - a), pick = (a) => a[(Math.random() * a.length) | 0];
 const list = (c) => (Array.isArray(c) ? c : [c]);
 
@@ -94,7 +94,7 @@ function ripple(m) {
   m.colorNode = vec4(C.xyz, a.mul(al));
 }
 
-/* ---------- moonlight falling through the window ---------- */
+/* ---------- moonlight (and, once, sunlight) falling through the window ---------- */
 function shafts(scene) {
   // [top x, top width, bottom x, bottom width, seed]
   const beams = [[-0.85, 0.5, -2.55, 1.15, 0.1], [0.1, 0.62, -1.2, 1.5, 0.45], [0.95, 0.42, 0.35, 1.0, 0.8]];
@@ -115,7 +115,7 @@ function shafts(scene) {
     const prof = pow(clamp(float(1).sub(x.mul(x)), 0, 1), 1.8), ends = smoothstep(0, 0.5, v).mul(smoothstep(0.84, 1, v).oneMinus());
     const stri = sin(x.mul(8).add(s.mul(31)).add(sin(v.mul(3).add(U.t.mul(0.35))).mul(1.4))).mul(0.22).add(0.78);
     const breathe = sin(U.t.mul(0.45).add(s.mul(19))).mul(0.18).add(0.82);
-    m.colorNode = vec4(mix(vec3(0.62, 0.74, 1), vec3(0.5, 0.66, 1), U.night), prof.mul(ends).mul(stri).mul(breathe).mul(U.night.mul(0.14).add(0.036)));
+    m.colorNode = vec4(mix(mix(vec3(0.62, 0.74, 1), vec3(0.5, 0.66, 1), U.night), vec3(1, 0.84, 0.5), U.day), prof.mul(ends).mul(stri).mul(breathe).mul(U.night.mul(0.14).add(U.day.mul(0.1)).add(0.036)));
   }, { order: 5 });
 }
 
@@ -296,7 +296,7 @@ export function buildFx(scene, candleSpots) {
       burst.op.value = 0;
       burst.o.scale.setScalar(size * 0.4);
     },
-    mood(night) { U.night.value = night; },
+    mood(night, day = 0) { U.night.value = night; U.day.value = day; },
     /** Slow machines go without the big see-through decorations. */
     quality(high) { for (const o of extras) o.visible = high; },
     clear() {
